@@ -229,3 +229,29 @@ func TestRetry429HonorsHTTPDateRetryAfter(t *testing.T) {
 		t.Fatalf("waited %v, want the 200ms cap", elapsed)
 	}
 }
+
+// A 429 sending cap (quota_exceeded, also the account review's daily cap with
+// details[].code risk_throttled, and overage_cap_exceeded) is hours from
+// clearing, so it is returned at once instead of retried (ADR-0187 parity).
+func TestDoesNotRetry429SendingCap(t *testing.T) {
+	for _, code := range []string{"quota_exceeded", "overage_cap_exceeded"} {
+		calls := 0
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls++
+			w.Header().Set("Retry-After", "1")
+			w.WriteHeader(http.StatusTooManyRequests)
+			_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{
+				"code":    code,
+				"message": "cap",
+				"details": []map[string]string{{"field": "", "code": "risk_throttled", "message": "cap"}},
+			}})
+		}))
+		h := newHTTP(Options{APIKey: "test_key", BaseURL: srv.URL, HTTPClient: srv.Client()})
+		_, err := h.request(context.Background(), http.MethodGet, "/usage", nil, nil, "")
+		srv.Close()
+		ue, ok := err.(*Error)
+		if !ok || ue.Code != code || calls != 1 {
+			t.Fatalf("%s: calls=%d err=%v", code, calls, err)
+		}
+	}
+}

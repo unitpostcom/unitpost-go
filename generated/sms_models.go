@@ -211,8 +211,11 @@ type SmsBrand struct {
 	// on this domain.
 	Domain *string `json:"domain"`
 	ContactEmail *string `json:"contact_email"`
-	// `incomplete` and `action_required` need the customer to act in the dashboard;
-	// `pending` is waiting on the carrier. One of: incomplete, ready, pending,
+	// `incomplete` and `action_required` need the customer to act in the dashboard.
+	// `pending` is waiting on someone else: carriers reviewing its 10DLC
+	// registration, or, on a new SMS account, Unitpost's SMS account review (usually
+	// within one business day; GET /usage `sms_review.access` reads `pending` then),
+	// after which it goes to carriers. One of: incomplete, ready, pending,
 	// action_required, verified, rejected, archived.
 	Status string `json:"status"`
 	// Human-readable list of what is still required before this brand can back a
@@ -225,8 +228,9 @@ type SmsBrand struct {
 	// status).
 	NumberCount int64 `json:"number_count"`
 	// False once the brand is locked: carriers approved or are reviewing its 10DLC
-	// registration, or senders are registered with its details. Locked brands are
-	// corrected only when carriers ask.
+	// registration, its registration is held for Unitpost's SMS account review, or
+	// senders are registered with its details. Locked brands are corrected only when
+	// carriers ask.
 	Editable bool `json:"editable"`
 	CreatedAt string `json:"created_at"`
 	// The name the business trades under, when it isn't the legal name.

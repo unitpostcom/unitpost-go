@@ -97,7 +97,7 @@ func (c *httpClient) request(ctx context.Context, method, path string, query url
 		}
 		lastErr = err
 		ue, ok := err.(*Error)
-		retryable := ok && (ue.Status == 0 || ue.Status == 429 || (ue.Status >= 500 && ue.Status <= 599))
+		retryable := ok && (ue.Status == 0 || ue.Status == 429 || (ue.Status >= 500 && ue.Status <= 599)) && !isCapRefusal(ue)
 		if !retryable || !retrySafe || attempt >= c.maxRetries {
 			return nil, lastErr
 		}
@@ -235,4 +235,12 @@ func newID() string {
 	var b [16]byte
 	_, _ = rand.Read(b[:])
 	return hex.EncodeToString(b[:])
+}
+
+// isCapRefusal: a 429 that is a sending cap, not a request rate — the plan's
+// (quota_exceeded, overage_cap_exceeded) or the account review's daily cap
+// (quota_exceeded with details[].code risk_throttled). Its window is hours
+// away, so it is returned at once instead of retried.
+func isCapRefusal(e *Error) bool {
+	return e.Status == 429 && (e.Code == "quota_exceeded" || e.Code == "overage_cap_exceeded")
 }

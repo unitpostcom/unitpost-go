@@ -57,7 +57,7 @@ client.Sms.Send(ctx, sms, unitpost.WithIdempotencyKey("otp-5678"))
 
 ## Retries
 
-Transient failures are retried automatically: `429`, `5xx` and transport errors (timeouts, network failures) are retried up to 2 times by default (3 attempts in all). When the error response carries a `Retry-After` header (a `429` always does), the client waits that long, read as seconds or an HTTP date and capped at 20 seconds. Otherwise it waits with exponential backoff and full jitter: a random time up to 500 ms × 2^attempt, also capped at 20 seconds. A cancelled `ctx` ends the wait. Client errors (`401`/`403`/`404`/`409`/`422`) are never retried.
+Transient failures are retried automatically: `429`, `5xx` and transport errors (timeouts, network failures) are retried up to 2 times by default (3 attempts in all). When the error response carries a `Retry-After` header (a `429` always does), the client waits that long, read as seconds or an HTTP date and capped at 20 seconds. Otherwise it waits with exponential backoff and full jitter: a random time up to 500 ms × 2^attempt, also capped at 20 seconds. A cancelled `ctx` ends the wait. Client errors (`401`/`403`/`404`/`409`/`422`) are never retried. A `429` that is a sending cap (`quota_exceeded`, which is also the account review's daily cap with `details[].code` `risk_throttled`, or `overage_cap_exceeded`) is returned at once, not retried: it clears in hours, not seconds.
 
 Only requests that are safe to replay are retried: `GET`s and writes that carry an idempotency key (`Email.Send`, `Email.Batch` and `Sms.Send` always do, see above). Any other write without a key is sent once.
 

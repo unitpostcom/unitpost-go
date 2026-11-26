@@ -58,6 +58,43 @@ func TestEmailSendError(t *testing.T) {
 	}
 }
 
+// The API's error.doc_url and details reach the caller: a 429 sending cap says
+// which cap in details[].code and links the guide that explains it.
+func TestErrorCarriesDocURLAndDetails(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(429)
+		io.WriteString(w, `{"error":{"code":"quota_exceeded","message":"Daily sending limit reached.","details":[{"field":"","code":"daily_quota_exceeded","message":"Daily sending limit reached."}],"doc_url":"https://www.unitpost.com/docs/rate-limits#rl-plan-caps"}}`)
+	}))
+	defer srv.Close()
+	c := NewWithOptions(Options{APIKey: "test_key", BaseURL: srv.URL, HTTPClient: srv.Client()})
+	_, err := c.Email.Send(context.Background(), map[string]any{"from": "x"})
+	ue, ok := err.(*Error)
+	if !ok || ue.Code != "quota_exceeded" || ue.Status != 429 {
+		t.Fatalf("err=%v", err)
+	}
+	if ue.DocURL != "https://www.unitpost.com/docs/rate-limits#rl-plan-caps" {
+		t.Fatalf("DocURL=%q", ue.DocURL)
+	}
+	if len(ue.Details) != 1 || ue.Details[0]["code"] != "daily_quota_exceeded" {
+		t.Fatalf("Details=%v", ue.Details)
+	}
+}
+
+// An error without doc_url or details still parses; both stay empty.
+func TestErrorWithoutDocURL(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(422)
+		io.WriteString(w, `{"error":{"code":"validation_error","message":"bad from"}}`)
+	}))
+	defer srv.Close()
+	c := NewWithOptions(Options{APIKey: "test_key", BaseURL: srv.URL, HTTPClient: srv.Client()})
+	_, err := c.Email.Send(context.Background(), map[string]any{"from": "x"})
+	ue, ok := err.(*Error)
+	if !ok || ue.DocURL != "" || ue.Details != nil {
+		t.Fatalf("err=%#v", err)
+	}
+}
+
 // A planned maintenance window: the edge answers every request with this 503.
 // A keyless write is not retried, and the body's code and message reach the
 // caller unchanged (no generic 5xx error).

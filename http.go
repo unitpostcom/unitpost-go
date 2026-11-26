@@ -34,8 +34,13 @@ type Error struct {
 	RequestID string
 	// Details holds per-field problems: each entry has "field" and
 	// "message", plus an optional machine-readable "code" (e.g. the SMS
-	// skip word on "to": "out_of_reach").
+	// skip word on "to": "out_of_reach"). A 429 sending cap names which cap in
+	// its code: "daily_quota_exceeded", "monthly_quota_exceeded",
+	// "risk_throttled", ...
 	Details []map[string]any
+	// DocURL links the guide that explains the error and how to fix it
+	// (e.g. the rate-limits guide on a 429). Empty when the API sent none.
+	DocURL string
 }
 
 func (e *Error) Error() string { return e.Code + ": " + e.Message }
@@ -155,6 +160,8 @@ func (c *httpClient) attempt(ctx context.Context, method, path string, query url
 	}
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		code, msg := "http_error", fmt.Sprintf("Request failed with status %d.", res.StatusCode)
+		var details []map[string]any
+		docURL := ""
 		if m, ok := parsed.(map[string]any); ok {
 			if e, ok := m["error"].(map[string]any); ok {
 				if s, ok := e["code"].(string); ok {
@@ -163,9 +170,19 @@ func (c *httpClient) attempt(ctx context.Context, method, path string, query url
 				if s, ok := e["message"].(string); ok {
 					msg = s
 				}
+				if s, ok := e["doc_url"].(string); ok {
+					docURL = s
+				}
+				if list, ok := e["details"].([]any); ok {
+					for _, item := range list {
+						if d, ok := item.(map[string]any); ok {
+							details = append(details, d)
+						}
+					}
+				}
 			}
 		}
-		return nil, &Error{Code: code, Message: msg, Status: res.StatusCode, RequestID: res.Header.Get("X-Request-Id")}, retryAfter
+		return nil, &Error{Code: code, Message: msg, Status: res.StatusCode, RequestID: res.Header.Get("X-Request-Id"), Details: details, DocURL: docURL}, retryAfter
 	}
 	return parsed, nil, noRetryAfter
 }

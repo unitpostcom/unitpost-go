@@ -1,0 +1,23 @@
+package unitpost
+
+import (
+	"net/http"
+	"testing"
+)
+
+// One signing test vector, the same in every SDK's tests: a Unitpost-generated
+// whsec_ secret, signed by the platform's signer.
+func TestCrossSDKSigningVector(t *testing.T) {
+	const secret = "whsec_CzBVep_E6Q4zWH2ix-wRNluApcrvFDle"
+	const body = `{"type":"vector.test","id":"6f2d4c1a-8b3e-4f5a-9c7d-0e1f2a3b4c5d","data":{"kit":"dna"}}`
+	h := http.Header{}
+	h.Set("svix-id", "6f2d4c1a-8b3e-4f5a-9c7d-0e1f2a3b4c5d")
+	h.Set("svix-timestamp", "1793000000")
+	h.Set("svix-signature", "v1,vCbRyIyhxI/f0GMNNjOj1oHXbrygn/95aXhfLrlESeo=")
+	if _, err := VerifyWebhook(body, secret, h, 1<<40); err != nil {
+		t.Fatalf("the vector should verify: %v", err)
+	}
+	if _, err := VerifyWebhook(`{"tampered":true}`, secret, h, 1<<40); err == nil {
+		t.Fatal("a changed body must not verify")
+	}
+}

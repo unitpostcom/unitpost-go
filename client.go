@@ -43,6 +43,14 @@ type Client struct {
 	Suppressions *Suppressions
 	Jobs         *Jobs
 	Usage        *Usage
+	// Automations are event-driven journeys and their runs. Reads need
+	// automations:read, drafts automations:write, and every write that can
+	// send (Publish, Resume, Unpublish, Enroll, the retries, SkipWait)
+	// automations:publish.
+	Automations *Automations
+	// Events records custom events (Emit, needs events:emit) and lists the
+	// event names seen (ListDefinitions).
+	Events *Events
 	SpendCaps    *SpendCaps // monthly spend caps (Get, Update); Update needs spend_caps:write, on no key preset
 }
 
@@ -69,6 +77,8 @@ func NewWithOptions(opts Options) *Client {
 		Suppressions:  &Suppressions{http: h},
 		Jobs:          &Jobs{http: h},
 		Usage:         &Usage{http: h},
+		Automations:   &Automations{http: h},
+		Events:        &Events{http: h},
 		SpendCaps:     &SpendCaps{http: h},
 	}
 }

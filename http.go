@@ -21,7 +21,7 @@ import (
 )
 
 const (
-	SDKVersion     = "0.6.0"
+	SDKVersion     = "0.7.0"
 	DefaultBaseURL = "https://www.unitpost.com"
 )
 

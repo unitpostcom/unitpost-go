@@ -2,6 +2,7 @@ package unitpost
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -1736,6 +1737,293 @@ func (x *Workspace) SetImage(ctx context.Context, body any) (any, error) {
 // workspace.
 func (x *Workspace) RemoveImage(ctx context.Context) (any, error) {
 	return x.http.request(ctx, "DELETE", "/workspace/image", nil, nil, "")
+}
+
+// Automations are event-driven journeys (atm_ ids) and their runs
+// (run_ ids). Build the graph as a draft (Create, Update), check it
+// (Validate, Simulate), then Publish it. Every write that can send (Publish,
+// Resume, Unpublish, Enroll, the retries, SkipWait) needs automations:publish,
+// reads automations:read, drafts automations:write.
+type Automations struct{ http *httpClient }
+
+// List returns your automations, newest first (cursor-paginated). params:
+// "limit", "after", "before", "archived" ("true" lists the archived
+// automations instead of the current ones).
+func (x *Automations) List(ctx context.Context, params map[string]string) (any, error) {
+	return x.http.request(ctx, "GET", "/automations", q(params), nil, "")
+}
+
+// ListAll iterates every automation across pages (see Pager), with the same
+// filters as List.
+func (x *Automations) ListAll(params map[string]string) *Pager {
+	return newPager(x.http, "/automations", params)
+}
+
+// Create makes a draft (201) from a "definition" graph, or from a "blueprint"
+// with its "blueprint_params". Nothing runs until Publish. Pass
+// WithIdempotencyKey so a retry creates one automation; without it the SDK
+// mints a key per call.
+func (x *Automations) Create(ctx context.Context, body any, opts ...RequestOption) (any, error) {
+	return x.http.request(ctx, "POST", "/automations", nil, body, idempotencyKeyFrom(opts))
+}
+
+// Get returns one automation with its draft and published graphs, policy and
+// heads_up.
+func (x *Automations) Get(ctx context.Context, id string) (any, error) {
+	return x.http.request(ctx, "GET", "/automations/"+enc(id), nil, nil, "")
+}
+
+// Update changes the draft: a "definition" or "policy" replaces the stored one
+// wholesale.
+func (x *Automations) Update(ctx context.Context, id string, body any) (any, error) {
+	return x.http.request(ctx, "PATCH", "/automations/"+enc(id), nil, body, "")
+}
+
+// Delete deletes an automation for good. An archived one goes with whatever it
+// still runs; any other is refused (409) while runs are in progress.
+func (x *Automations) Delete(ctx context.Context, id string) (any, error) {
+	return x.http.request(ctx, "DELETE", "/automations/"+enc(id), nil, nil, "")
+}
+
+// Blueprints lists ready-made journeys (welcome series, abandoned cart, …) and
+// the params each needs.
+func (x *Automations) Blueprints(ctx context.Context) (any, error) {
+	return x.http.request(ctx, "GET", "/automations/blueprints", nil, nil, "")
+}
+
+// Catalog is the block catalog: every trigger and step with its config
+// schema, or one block's data paths. params: "section" ("all", "blocks" or
+// "paths"), and "automation_id" with "node_id" for the data paths that block
+// of that automation can read.
+func (x *Automations) Catalog(ctx context.Context, params map[string]string) (any, error) {
+	return x.http.request(ctx, "GET", "/automations/catalog", q(params), nil, "")
+}
+
+// Validate checks the draft (nil body), or a proposed "definition" / "policy"
+// (nothing is saved): errors, warnings and the readiness checklist.
+func (x *Automations) Validate(ctx context.Context, id string, body any) (any, error) {
+	if body == nil {
+		body = map[string]any{}
+	}
+	return x.http.request(ctx, "POST", "/automations/"+enc(id)+"/validate", nil, body, "")
+}
+
+// PublishPreview says what publishing the draft would change: removed blocks,
+// runs parked on them, stale sends. params is optional:
+// map[string]string{"backfill": "true"} also counts who a backfill would
+// start (a segment or topic trigger).
+func (x *Automations) PublishPreview(ctx context.Context, id string, params ...map[string]string) (any, error) {
+	return x.http.request(ctx, "GET", "/automations/"+enc(id)+"/publish", q(optParams(params)), nil, "")
+}
+
+// Publish makes the draft the live version: it starts running for new events
+// and can send. body is optional (nil sends {}):
+// "changelog", "removed_blocks", "send_stale". Pass WithIdempotencyKey to make
+// a retry safe; without it the SDK mints a key per call.
+func (x *Automations) Publish(ctx context.Context, id string, body any, opts ...RequestOption) (any, error) {
+	if body == nil {
+		body = map[string]any{}
+	}
+	return x.http.request(ctx, "POST", "/automations/"+enc(id)+"/publish", nil, body, idempotencyKeyFrom(opts))
+}
+
+// Pause stops new runs and freezes runs in progress at their next step (a run on a wait is held when its wait ends); a message held more than 7 days is not sent on resume unless send_stale is true.
+func (x *Automations) Pause(ctx context.Context, id string) (any, error) {
+	return x.http.request(ctx, "POST", "/automations/"+enc(id)+"/pause", nil, nil, "")
+}
+
+// Resume resumes a paused automation; "runs" says how many held runs continue
+// and how many expired. body is optional (nil sends {}): "send_stale".
+func (x *Automations) Resume(ctx context.Context, id string, body any) (any, error) {
+	if body == nil {
+		body = map[string]any{}
+	}
+	return x.http.request(ctx, "POST", "/automations/"+enc(id)+"/resume", nil, body, "")
+}
+
+// Unpublish takes it back to draft: a live automation's runs in progress
+// finish; a paused one's held runs end unless "held_runs" is "release"
+// (refused while the pause's cause holds). "runs" counts what happened. body
+// is optional (nil sends {}): "held_runs".
+func (x *Automations) Unpublish(ctx context.Context, id string, body any) (any, error) {
+	if body == nil {
+		body = map[string]any{}
+	}
+	return x.http.request(ctx, "POST", "/automations/"+enc(id)+"/unpublish", nil, body, "")
+}
+
+// Archive switches it off and keeps it restorable: runs in progress are
+// canceled, it turns read-only, and it is deleted for good at delete_after
+// unless unarchived.
+func (x *Automations) Archive(ctx context.Context, id string) (any, error) {
+	return x.http.request(ctx, "POST", "/automations/"+enc(id)+"/archive", nil, nil, "")
+}
+
+// Unarchive restores an archived automation, switched off: paused if it was
+// published, else draft.
+func (x *Automations) Unarchive(ctx context.Context, id string) (any, error) {
+	return x.http.request(ctx, "POST", "/automations/"+enc(id)+"/unarchive", nil, nil, "")
+}
+
+// Simulate is a dry run for one contact (real or made up): which messages
+// they'd get, when, and which branches. Nothing is sent. nil sends {}.
+func (x *Automations) Simulate(ctx context.Context, id string, body any) (any, error) {
+	if body == nil {
+		body = map[string]any{}
+	}
+	return x.http.request(ctx, "POST", "/automations/"+enc(id)+"/simulate", nil, body, "")
+}
+
+// ListRuns lists one automation's runs, newest first, cursor-paginated by run
+// id: "after" is the last run's id (the next, older page), "before" the first
+// run's (the previous, newer page). params: "limit", "after", "before",
+// "status" (a run status, or "live" for active + waiting, "problems" for
+// failed + canceled), "contact_id" (con_…: only this contact's runs),
+// "block" (a block id: the runs at that block now, or that failed at it) and
+// "backfill" (job_…: only the runs that backfill started).
+func (x *Automations) ListRuns(ctx context.Context, id string, params map[string]string) (any, error) {
+	return x.http.request(ctx, "GET", "/automations/"+enc(id)+"/runs", q(params), nil, "")
+}
+
+// ListAllRuns iterates every run of one automation (see Pager), with the same
+// filters as ListRuns.
+func (x *Automations) ListAllRuns(id string, params map[string]string) *Pager {
+	return newPager(x.http, "/automations/"+enc(id)+"/runs", params)
+}
+
+// ListRunsForContact lists one contact's runs (con_… id or email) across
+// every automation: the ones in progress first, with the block each is at,
+// then the latest finished ones, each with its automation's name. Also needs
+// contacts:read.
+func (x *Automations) ListRunsForContact(ctx context.Context, contactIDOrEmail string) (any, error) {
+	return x.http.request(ctx, "GET", "/contacts/"+enc(contactIDOrEmail)+"/automation-runs", nil, nil, "")
+}
+
+// Stats says how the automation is running: runs by status over the last
+// "days" (1–90, default 7) and over its lifetime, the goal rate, and per
+// block of the live version the runs that entered, succeeded, failed and
+// wait there now. Counts only: filter ListRuns by "status" or "block" for
+// the runs. params is optional: "days".
+func (x *Automations) Stats(ctx context.Context, id string, params ...map[string]string) (any, error) {
+	return x.http.request(ctx, "GET", "/automations/"+enc(id)+"/stats", q(optParams(params)), nil, "")
+}
+
+// Enroll starts one run of a manual-trigger automation for one contact
+// ("contact_id" or "email"), 202: the policy may still decline it. It can
+// send. Retries with the same "idempotency_key" enroll once; when the body
+// has none, the SDK sets the WithIdempotencyKey key, or mints one.
+func (x *Automations) Enroll(ctx context.Context, id string, body any, opts ...RequestOption) (any, error) {
+	b, err := bodyWithIdempotencyKey(body, opts)
+	if err != nil {
+		return nil, err
+	}
+	return x.http.request(ctx, "POST", "/automations/"+enc(id)+"/runs", nil, b, "")
+}
+
+// PreviewEnrollment says whether enrolling this contact ("contact_id" or
+// "email") would start a run now, and if not, which check stops it. Nothing
+// changes.
+func (x *Automations) PreviewEnrollment(ctx context.Context, id string, body any) (any, error) {
+	return x.http.request(ctx, "POST", "/automations/"+enc(id)+"/runs/preview", nil, body, "")
+}
+
+// GetRun returns one run: its step timeline, where it waits, the trigger it
+// started from and the pinned graph.
+func (x *Automations) GetRun(ctx context.Context, runID string) (any, error) {
+	return x.http.request(ctx, "GET", "/automations/runs/"+enc(runID), nil, nil, "")
+}
+
+// CancelRun stops one live run (409 when it already ended).
+func (x *Automations) CancelRun(ctx context.Context, runID string) (any, error) {
+	return x.http.request(ctx, "POST", "/automations/runs/"+enc(runID)+"/cancel", nil, nil, "")
+}
+
+// SkipWait ends the wait a run is parked on: a Wait continues and a Wait for event takes its Timeout path, on the engine's next tick.
+func (x *Automations) SkipWait(ctx context.Context, runID string) (any, error) {
+	return x.http.request(ctx, "POST", "/automations/runs/"+enc(runID)+"/skip-wait", nil, nil, "")
+}
+
+// RetryRun continues a failed run from the block that failed, on the live
+// version.
+func (x *Automations) RetryRun(ctx context.Context, runID string) (any, error) {
+	return x.http.request(ctx, "POST", "/automations/runs/"+enc(runID)+"/retry", nil, nil, "")
+}
+
+// RetryFailedRuns retries every run that failed at or after "since" (up to
+// "limit"; "cursor" continues).
+func (x *Automations) RetryFailedRuns(ctx context.Context, id string, body any) (any, error) {
+	return x.http.request(ctx, "POST", "/automations/"+enc(id)+"/runs/retry", nil, body, "")
+}
+
+// CancelRuns cancels the automation's live runs: all (nil sends {}), or only
+// map[string]any{"status": "active"} / {"status": "waiting"}.
+func (x *Automations) CancelRuns(ctx context.Context, id string, body any) (any, error) {
+	if body == nil {
+		body = map[string]any{}
+	}
+	return x.http.request(ctx, "POST", "/automations/"+enc(id)+"/runs/cancel", nil, body, "")
+}
+
+// CancelRunsForContact stops one contact's live runs (con_… id or email) in
+// every automation (nil sends {}), or only in map[string]any{"automation_ids":
+// []string{…}}. The automations keep running for everyone else. Needs
+// automations:write.
+func (x *Automations) CancelRunsForContact(ctx context.Context, contactIDOrEmail string, body any) (any, error) {
+	if body == nil {
+		body = map[string]any{}
+	}
+	return x.http.request(ctx, "POST", "/contacts/"+enc(contactIDOrEmail)+"/automation-runs/cancel", nil, body, "")
+}
+
+// Events are custom events (POST /events): what your backend tells Unitpost
+// happened to a contact ("order.placed"). A published automation whose
+// trigger names the event starts a run, so an Emit can send. events:emit is
+// the only capability Emit needs (safe to embed in a product backend).
+type Events struct{ http *httpClient }
+
+// Emit records one event (201) for a contact ("contact_id" or "email").
+// Retries with the same "idempotency_key" record it once; when the body has
+// none, the SDK sets the WithIdempotencyKey key, or mints one. An "email"
+// that isn't a contact yet becomes one when a live automation that needs a
+// contact starts from the event; send "create_contact": false to keep guests
+// out.
+func (x *Events) Emit(ctx context.Context, body any, opts ...RequestOption) (any, error) {
+	b, err := bodyWithIdempotencyKey(body, opts)
+	if err != nil {
+		return nil, err
+	}
+	return x.http.request(ctx, "POST", "/events", nil, b, "")
+}
+
+// ListDefinitions lists the event names this workspace has emitted, with the
+// payload keys seen. Needs automations:read.
+func (x *Events) ListDefinitions(ctx context.Context) (any, error) {
+	return x.http.request(ctx, "GET", "/events/definitions", nil, nil, "")
+}
+
+// bodyWithIdempotencyKey is body (a JSON object) carrying "idempotency_key":
+// the body's own, else the caller's WithIdempotencyKey, else a minted one.
+// Enroll and Emit take the key in the body, not the Idempotency-Key header.
+// The other fields pass through as raw JSON, so numbers keep their precision.
+func bodyWithIdempotencyKey(body any, opts []RequestOption) (map[string]json.RawMessage, error) {
+	out := map[string]json.RawMessage{}
+	if body != nil {
+		raw, err := json.Marshal(body)
+		if err != nil {
+			return nil, &Error{Code: "encode_error", Message: err.Error()}
+		}
+		if err := json.Unmarshal(raw, &out); err != nil {
+			return nil, &Error{Code: "encode_error", Message: "the body must be a JSON object: " + err.Error()}
+		}
+		if out == nil {
+			out = map[string]json.RawMessage{}
+		}
+	}
+	if k, ok := out["idempotency_key"]; !ok || string(k) == "null" {
+		key, _ := json.Marshal(idempotencyKeyFrom(opts))
+		out["idempotency_key"] = key
+	}
+	return out, nil
 }
 
 // Usage is the billing-period snapshot.

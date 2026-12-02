@@ -17,6 +17,8 @@ data, err := client.Email.Send(ctx, map[string]any{
 
 `client.Sms` is the SMS channel (Send, Get, List, Brands, Numbers, contact SMS consent). Available on paid plans: on the free plan `Send` returns a `403` with code `limit_reached`, while the reads keep working.
 
+`client.Automations` builds and runs automations, event-driven journeys (`atm_` ids), and their runs (`run_` ids): `List`, `ListAll`, `Create` (from a graph or a `blueprint`; takes `WithIdempotencyKey`), `Get`, `Update`, `Delete`, `Blueprints`, `Catalog`, `Validate`, `Simulate` (a dry run, nothing sent), `PublishPreview`, `Publish` (takes `WithIdempotencyKey`), `Pause`, `Resume`, `Unpublish`, `Archive` (runs in progress canceled, deleted at `delete_after` unless unarchived), `Unarchive`, `Stats`; runs: `ListRuns`, `ListAllRuns`, `ListRunsForContact`, `GetRun`, `Enroll` (takes `WithIdempotencyKey`), `PreviewEnrollment`, `CancelRun`, `CancelRuns`, `CancelRunsForContact`, `SkipWait`, `RetryRun`, `RetryFailedRuns`. Writes that can send need `automations:publish`. `client.Events` is custom events: `Emit` (needs `events:emit`, which a Sending key created before automations launched doesn't have; takes `WithIdempotencyKey`) starts the automations that listen for it, and `ListDefinitions` lists the event names and payload keys seen.
+
 ## Organization keys
 
 A platform that gives each of its customers a workspace uses an organization key (`ok_live_…`) with the second client, `OrganizationClient`. It takes the key and the organization's id (`org_…`), and reads `UNITPOST_ORG_KEY` and `UNITPOST_ORGANIZATION_ID` when you leave them out (like `New`, it panics with a `*unitpost.Error`, code `missing_api_key` or `missing_organization_id`, when one is missing):
@@ -80,6 +82,60 @@ for p.Next(ctx) {
 }
 if err := p.Err(); err != nil { /* *unitpost.Error */ }
 ```
+
+## Start an automation from your app
+
+An automation is a journey (a trigger, then waits, branches and sends) that you build once. Your backend then starts it for each contact by emitting the event it listens for, and its runs show what happened to each one. Drafts, validation and dry runs never send; publishing makes it live. Emitting needs a key with `events:emit` (a Sending key created before automations launched doesn't have it: create a new one), and publishing needs `automations:publish`.
+
+```go
+client := unitpost.New() // reads UNITPOST_API_KEY
+ctx := context.Background()
+
+// 1. Build it once: a draft from a blueprint, checked, then published.
+created, err := client.Automations.Create(ctx, map[string]any{
+    "name":      "Abandoned cart",
+    "blueprint": "abandoned-cart", // Automations.Blueprints lists each one and its params
+    "blueprint_params": map[string]any{
+        "from":              "Acme <hello@mail.acme.com>", // an address on a verified domain
+        "template_reminder": "tmpl_...",                  // the reminder's template
+    },
+})
+if err != nil {
+    log.Fatal(err)
+}
+id := created.(map[string]any)["id"].(string)
+
+check, _ := client.Automations.Validate(ctx, id, nil)
+if c, _ := check.(map[string]any); c["ok"] != true {
+    fmt.Println(c["errors"]) // each with code, node_id and path
+}
+
+client.Automations.Publish(ctx, id, nil) // live: from now on it can send
+
+// 2. Your backend emits the event. Every live automation listening for it starts a run.
+client.Events.Emit(ctx, map[string]any{
+    "name":  "cart.updated",
+    "email": "jane@example.com",
+    "data":  map[string]any{"cart_url": "https://shop.acme.com/cart/42"},
+})
+
+// 3. See the runs, and why one failed.
+failed, _ := client.Automations.ListRuns(ctx, id, map[string]string{"status": "failed"})
+runs, _ := failed.(map[string]any)["data"].([]any)
+for _, r := range runs {
+    runID := r.(map[string]any)["id"].(string)
+    run, _ := client.Automations.GetRun(ctx, runID)
+    steps, _ := run.(map[string]any)["steps"].([]any)
+    for _, s := range steps {
+        if step := s.(map[string]any); step["error"] != nil {
+            fmt.Println(runID, step["node_id"], step["error"])
+        }
+    }
+    // Once the cause is fixed: client.Automations.RetryRun(ctx, runID)
+}
+```
+
+The CLI does the same: `unitpost automations create --body @automation.json`, `unitpost automations validate <id>`, `unitpost automations publish <id>`, `unitpost events emit --name cart.updated --email jane@example.com`, `unitpost automations list-runs <id> --status failed` and `unitpost automations get-run <run_id>`.
 
 ## Receive a text and answer it
 

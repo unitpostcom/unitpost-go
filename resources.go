@@ -434,17 +434,14 @@ func (x *Sms) Update(ctx context.Context, id string, body any) (any, error) {
 	return x.http.request(ctx, "PATCH", "/sms/"+enc(id), nil, body, "")
 }
 
-// List lists SMS messages (cursor-paginated, newest first). params: "limit",
-// "after", "before", "direction", "status", "from", "to", "participant",
-// "contact_id", "campaign_id", "created_after", "created_before", "q" (the
-// message text; 3 or more digits also match either number; at most 200
-// characters), "type" ("transactional" or "marketing"), "sender_id" (a
-// number's "snum_…" id: its texts, both directions) and "tag" (texts sent with
-// that tag, "name:value"; several comma-separated, e.g.
-// "customer:acme,flow:reminders", must all match; received texts have none).
-// A "q", "type" or
-// "sender_id" value the list can't apply is ignored and named in the Unitpost-Warning
-// response header; Unitpost-Strict: true refuses it instead.
+// List lists SMS messages (cursor-paginated, newest first). params: "limit", "after",
+// "before", "direction", "status", "from", "to", "participant", "contact_id",
+// "campaign_id", "created_after", "created_before", "q" (the message text; 3 or more
+// digits also match either number; at most 200 characters), "type" ("transactional"
+// or "marketing"), "sender_id" (a number's "snum_…" id: its texts, both directions)
+// and "tag" (texts sent with that tag, "name:value"; several comma-separated, e.g.
+// "customer:acme,flow:reminders", must all match; received texts have none). A filter
+// value it can't apply is a 422 naming it, never dropped.
 func (x *Sms) List(ctx context.Context, params map[string]string) (any, error) {
 	return x.http.request(ctx, "GET", "/sms", q(params), nil, "")
 }
@@ -670,12 +667,12 @@ func (x *Email) ListBatches(ctx context.Context, params map[string]string) (any,
 // params: "limit", "after", "before", "status", "to", "contact_id",
 // "campaign_id", "batch_id", "created_after", "created_before", "q" (an exact
 // recipient address, or part of the subject or the sender; at most 200
-// characters), "source" ("api", "smtp", "test", "batch", "campaign" or
-// "reply") and "outcome" ("delivered", "opened", "clicked", "unsubscribed",
-// "bounced", "complained", "failed" or "pending"; with "campaign_id": who
-// opened or clicked that campaign). A "q", "source" or "outcome" value the
-// list can't apply is ignored and named in the Unitpost-Warning response
-// header; Unitpost-Strict: true refuses it instead.
+// characters), "source" ("api", "smtp", "test", "batch", "campaign" or "reply")
+// and "outcome" ("delivered", "opened", "clicked", "unsubscribed", "bounced",
+// "complained", "failed" or "pending"; with "campaign_id": who opened or
+// clicked that campaign). A filter value it can't apply is a 422 naming it,
+// never dropped, and a campaign_id, batch_id or contact_id not in the workspace
+// is a 404.
 func (x *Email) List(ctx context.Context, params map[string]string) (any, error) {
 	return x.http.request(ctx, "GET", "/email", q(params), nil, "")
 }
@@ -721,12 +718,11 @@ func (x *Email) retry(ctx context.Context, id string, body any, opts ...RequestO
 }
 
 // Stats returns deliverability/engagement aggregates over a rolling window
-// ("days": 1–365, default 30) or a period: "from" and "to", ISO 8601 with Z
-// or an offset. Add "grain" ("5m", "1h" or "1d", with "from"/"to") and "tz"
-// (an IANA zone) for "series", the send volume per bucket. "domain_id"
-// (dom_…) counts one sending domain. A value the API can't apply is ignored
-// and named in the Unitpost-Warning response header; Unitpost-Strict: true
-// refuses it instead.
+// ("days": 1–365, default 30) or a period: "from" and "to", ISO 8601 with Z or
+// an offset. Add "grain" ("5m", "1h" or "1d", with "from"/"to") and "tz" (an
+// IANA zone) for "series", the send volume per bucket. "domain_id" (dom_…)
+// counts one sending domain. A value it can't apply, or a period that doesn't
+// add up, is a 422 naming it, and a domain_id not in the workspace is a 404.
 func (x *Email) Stats(ctx context.Context, params map[string]string) (any, error) {
 	return x.http.request(ctx, "GET", "/email/stats", q(params), nil, "")
 }
@@ -1448,12 +1444,10 @@ func (x *Webhooks) RotateSecret(ctx context.Context, id string) (any, error) {
 }
 
 // ListDeliveries is the endpoint's delivery log, newest first
-// (cursor-paginated). params: "limit", "after", "before", "status" (one or
-// more of pending, queued, retrying, succeeded, failed, exhausted,
-// comma-separated, e.g. "failed,exhausted") and "event_type" (e.g.
-// "email.bounced"). The log ignored these filters before, so a value it can't
-// apply is ignored and named in the Unitpost-Warning response header;
-// Unitpost-Strict: true refuses it instead.
+// (cursor-paginated). params: "limit", "after", "before", "status" (one or more
+// of pending, queued, retrying, succeeded, failed, exhausted, comma-separated,
+// e.g. "failed,exhausted") and "event_type" (e.g. "email.bounced"). A filter
+// value it can't apply is a 422 naming it, never dropped.
 func (x *Webhooks) ListDeliveries(ctx context.Context, id string, params map[string]string) (any, error) {
 	return x.http.request(ctx, "GET", "/webhooks/"+enc(id)+"/deliveries", q(params), nil, "")
 }
@@ -1542,10 +1536,9 @@ type Suppressions struct{ http *httpClient }
 // List returns your workspace's suppressed addresses, newest first
 // (cursor-paginated). params: "limit", "after", "before", "q" (part of the
 // address, at most 200 characters), "reason" (bounce, complaint, unsubscribe,
-// manual, import or api), "created_after", "created_before" (ISO 8601 with Z
-// or an offset). "scope" is deprecated and ignored. The list ignored these
-// filters before, so a value it can't apply is ignored and named in the
-// Unitpost-Warning response header; Unitpost-Strict: true refuses it instead.
+// manual, import or api), "created_after", "created_before" (ISO 8601 with Z or
+// an offset). "scope" is deprecated and ignored. A filter value it can't apply
+// is a 422 naming it, never dropped.
 func (x *Suppressions) List(ctx context.Context, params map[string]string) (any, error) {
 	return x.http.request(ctx, "GET", "/suppressions", q(params), nil, "")
 }

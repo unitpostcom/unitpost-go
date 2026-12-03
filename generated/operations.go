@@ -977,7 +977,7 @@ var Operations = []Operation{
 		HTTPMethod: "GET",
 		Path: "/contacts",
 		PathParams: nil,
-		QueryParams: []string{"limit", "after", "before", "q", "status", "phone", "segment_id", "segment_subscription"},
+		QueryParams: []string{"limit", "after", "before", "q", "email", "status", "phone", "segment_id", "segment_subscription"},
 		HasBody: false,
 		RequestSchema: "",
 		ResponseSchema: "",

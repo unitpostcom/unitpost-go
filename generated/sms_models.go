@@ -38,6 +38,7 @@ const (
 	SmsFailureCodeUnsupportedCountry SmsFailureCode = "unsupported_country"
 	SmsFailureCodeWorkspaceSuspended SmsFailureCode = "workspace_suspended"
 	SmsFailureCodeSmsBrandBlocked SmsFailureCode = "sms_brand_blocked"
+	SmsFailureCodeSmsBlocked SmsFailureCode = "sms_blocked"
 	SmsFailureCodeSenderNotActive SmsFailureCode = "sender_not_active"
 	SmsFailureCodeSenderRegistrationIncomplete SmsFailureCode = "sender_registration_incomplete"
 	SmsFailureCodeSenderActionRequired SmsFailureCode = "sender_action_required"
@@ -51,7 +52,7 @@ const (
 )
 
 // SmsFailureCodeValues lists every SmsFailureCode the API emits today.
-var SmsFailureCodeValues = []SmsFailureCode{SmsFailureCodeQuotaExceeded, SmsFailureCodeOverageCapExceeded, SmsFailureCodeSubscriptionInactive, SmsFailureCodeSmsNotInPlan, SmsFailureCodeUnsupportedCountry, SmsFailureCodeWorkspaceSuspended, SmsFailureCodeSmsBrandBlocked, SmsFailureCodeSenderNotActive, SmsFailureCodeSenderRegistrationIncomplete, SmsFailureCodeSenderActionRequired, SmsFailureCodeSenderUseCaseMismatch, SmsFailureCodeQuietHoursUnsatisfiable, SmsFailureCodeChannelUnavailable, SmsFailureCodeDeliveryExhausted, SmsFailureCodeProviderRejected, SmsFailureCodeCarrierUndelivered, SmsFailureCodeSuspectedPumping}
+var SmsFailureCodeValues = []SmsFailureCode{SmsFailureCodeQuotaExceeded, SmsFailureCodeOverageCapExceeded, SmsFailureCodeSubscriptionInactive, SmsFailureCodeSmsNotInPlan, SmsFailureCodeUnsupportedCountry, SmsFailureCodeWorkspaceSuspended, SmsFailureCodeSmsBrandBlocked, SmsFailureCodeSmsBlocked, SmsFailureCodeSenderNotActive, SmsFailureCodeSenderRegistrationIncomplete, SmsFailureCodeSenderActionRequired, SmsFailureCodeSenderUseCaseMismatch, SmsFailureCodeQuietHoursUnsatisfiable, SmsFailureCodeChannelUnavailable, SmsFailureCodeDeliveryExhausted, SmsFailureCodeProviderRejected, SmsFailureCodeCarrierUndelivered, SmsFailureCodeSuspectedPumping}
 
 // SmsError is the `SmsError` object from the public API.
 type SmsError struct {
@@ -174,7 +175,8 @@ type Sms struct {
 	// `overage_cap_exceeded`, `subscription_inactive`, `sms_not_in_plan` (the paid
 	// plan ended and its grace is over, or it is 100% discounted);
 	// `unsupported_country`: SMS to the country was paused; workspace holds:
-	// `workspace_suspended`, `sms_brand_blocked`; the sender: `sender_not_active`,
+	// `workspace_suspended`, `sms_brand_blocked`, `sms_blocked` (Unitpost paused the
+	// workspace's SMS while it reviews it); the sender: `sender_not_active`,
 	// `sender_registration_incomplete`, `sender_action_required`,
 	// `sender_use_case_mismatch`; `quiet_hours_unsatisfiable`: marketing that could
 	// not go out inside the recipient's window; ours: `channel_unavailable`,
@@ -311,4 +313,14 @@ type SmsNumber struct {
 	// changes (`action_required`); null otherwise. Fix it on the brand or the
 	// messaging program, then POST /sms/numbers/{id}/resubmit (ADR-0159).
 	Feedback []SmsNumberFeedbackItem `json:"feedback,omitempty"`
+	// True for a Sender ID registered under a regulator's transactional-only
+	// attestation (Belarus, Kazakhstan, Russia, Saudi Arabia, the UAE and other
+	// countries whose form asks for it). Marketing never goes out over it. `POST
+	// /sms`: named in `from`, or the only sender that reaches the recipient, it
+	// answers `422 use_case_mismatch`; otherwise another sender is used. A marketing
+	// campaign: pinned as `sender_id`, `422 use_case_mismatch`; with automatic or
+	// pool routing it is left out of the route, so its recipients are skipped
+	// `out_of_reach` (or the send is refused `no_active_sender` / `pool_empty` when
+	// no other sender is left). False for every other number.
+	TransactionalOnly *bool `json:"transactional_only,omitempty"`
 }

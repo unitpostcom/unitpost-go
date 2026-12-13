@@ -21,7 +21,7 @@ import (
 )
 
 const (
-	SDKVersion     = "0.8.0"
+	SDKVersion     = "0.9.0"
 	DefaultBaseURL = "https://www.unitpost.com"
 )
 
@@ -250,7 +250,12 @@ func enc(s string) string { return url.PathEscape(s) }
 
 func newID() string {
 	var b [16]byte
-	_, _ = rand.Read(b[:])
+	if _, err := rand.Read(b[:]); err != nil {
+		// Without randomness two keys could repeat and one request would get
+		// another's stored response. crypto/rand does not fail on supported
+		// platforms; stop rather than send a guessable key.
+		panic("unitpost: crypto/rand failed; can't make an idempotency key: " + err.Error())
+	}
 	return hex.EncodeToString(b[:])
 }
 

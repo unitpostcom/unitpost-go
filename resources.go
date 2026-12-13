@@ -787,6 +787,24 @@ func (x *Contacts) RetryImport(ctx context.Context, id string) (any, error) {
 	return x.http.request(ctx, "POST", "/contacts/imports/"+enc(id)+"/retry", nil, nil, "")
 }
 
+// CreateImportUpload imports a CSV file, step 1 of 3: it answers the import
+// with `upload` (where to POST the file); then StartImport.
+func (x *Contacts) CreateImportUpload(ctx context.Context, body any) (any, error) {
+	return x.http.request(ctx, "POST", "/contacts/imports/uploads", nil, body, "")
+}
+
+// StartImport queues an import whose file was uploaded (202); calling it
+// twice is harmless.
+func (x *Contacts) StartImport(ctx context.Context, id string) (any, error) {
+	return x.http.request(ctx, "POST", "/contacts/imports/"+enc(id)+"/start", nil, nil, "")
+}
+
+// RefreshImportUpload gives a fresh `upload` for an import still waiting for
+// its file.
+func (x *Contacts) RefreshImportUpload(ctx context.Context, id string) (any, error) {
+	return x.http.request(ctx, "POST", "/contacts/imports/"+enc(id)+"/upload", nil, nil, "")
+}
+
 // Addresses lists the contact's email addresses and phone numbers, with each
 // one's status (one page, never has_more).
 func (x *Contacts) Addresses(ctx context.Context, idOrEmail string) (any, error) {
@@ -828,6 +846,14 @@ func (x *Contacts) Export(ctx context.Context, body any) (any, error) {
 // mints a key per call.
 func (x *Contacts) SetField(ctx context.Context, body any, opts ...RequestOption) (any, error) {
 	return x.http.request(ctx, "POST", "/contacts/set-field", nil, body, idempotencyKeyFrom(opts))
+}
+
+// BulkDelete deletes many contacts in one call, as the Contacts page's bulk
+// delete does: exactly one of {"contact_ids": [...]} or {"emails": [...]} (up
+// to 1,000). Each is deleted as Delete deletes one. The answer lists "deleted"
+// and "not_found" (not in this workspace, or already deleted), so a retry is safe; "failed" lists the ones still there, to send again.
+func (x *Contacts) BulkDelete(ctx context.Context, body any) (any, error) {
+	return x.http.request(ctx, "POST", "/contacts/bulk-delete", nil, body, "")
 }
 
 // ContactFields are custom contact attributes.
@@ -1160,7 +1186,11 @@ func (x *Templates) TestSend(ctx context.Context, id string, body any) (any, err
 // to render with no variables. It sends and stores nothing, so it takes no
 // idempotency key. "missing_variables" lists the variables left without a
 // value: they render as a literal {{token}}, and a real send would refuse
-// them. Needs templates:read, and has its own per-workspace rate limit.
+// them. "outcome" says what a send with this data would do ("rendered",
+// "missing_data", "skipped", "render_error" or "render_timeout"), with
+// "skip_reason", "error" and "warnings"; every template takes JSON
+// lists and objects in "variables". Needs templates:read, and has its own
+// per-workspace rate limit.
 func (x *Templates) Render(ctx context.Context, id string, body any) (any, error) {
 	return x.http.request(ctx, "POST", "/email/templates/"+enc(id)+"/render", nil, body, "")
 }
@@ -1556,6 +1586,16 @@ func (x *Suppressions) Get(ctx context.Context, idOrEmail string) (any, error) {
 }
 func (x *Suppressions) Delete(ctx context.Context, idOrEmail string) (any, error) {
 	return x.http.request(ctx, "DELETE", "/suppressions/"+enc(idOrEmail), nil, nil, "")
+}
+
+// BulkDelete un-suppresses many addresses in one call, as the Suppressions
+// page's bulk remove does: exactly one of {"suppression_ids": [...]} or
+// {"emails": [...]} (up to 100). Each is removed as Delete removes one. The
+// answer lists "deleted", "not_found" (not on the list, or already removed)
+// and "failed" (a spam complaint or a Unitpost-wide block stays), so a retry
+// is safe.
+func (x *Suppressions) BulkDelete(ctx context.Context, body any) (any, error) {
+	return x.http.request(ctx, "POST", "/suppressions/bulk-delete", nil, body, "")
 }
 
 // Files are bytes handed to the API for one "purpose" ("file_" ids), which an

@@ -47,8 +47,10 @@ func VerifyWebhook(payload string, secret string, headers http.Header, tolerance
 	expected := base64.StdEncoding.EncodeToString(mac.Sum(nil))
 	matched := false
 	for _, part := range strings.Fields(signature) {
-		_, sig, ok := strings.Cut(part, ",")
-		if !ok {
+		// Each entry is "<version>,<signature>". Only versions this SDK knows
+		// are checked; an unknown one (a scheme added later) is skipped.
+		version, sig, ok := strings.Cut(part, ",")
+		if !ok || version != "v1" {
 			continue
 		}
 		if subtle.ConstantTimeCompare([]byte(expected), []byte(sig)) == 1 {

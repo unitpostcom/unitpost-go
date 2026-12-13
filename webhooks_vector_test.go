@@ -21,3 +21,24 @@ func TestCrossSDKSigningVector(t *testing.T) {
 		t.Fatal("a changed body must not verify")
 	}
 }
+
+// Signature entries dispatch on their version prefix: the right HMAC under an
+// unknown version does not verify, and an unknown entry next to a v1 one is
+// skipped.
+func TestSignatureVersionDispatch(t *testing.T) {
+	const secret = "whsec_CzBVep_E6Q4zWH2ix-wRNluApcrvFDle"
+	const body = `{"type":"vector.test","id":"6f2d4c1a-8b3e-4f5a-9c7d-0e1f2a3b4c5d","data":{"kit":"dna"}}`
+	hdr := func(sig string) http.Header {
+		h := http.Header{}
+		h.Set("svix-id", "6f2d4c1a-8b3e-4f5a-9c7d-0e1f2a3b4c5d")
+		h.Set("svix-timestamp", "1793000000")
+		h.Set("svix-signature", sig)
+		return h
+	}
+	if _, err := VerifyWebhook(body, secret, hdr("v2,vCbRyIyhxI/f0GMNNjOj1oHXbrygn/95aXhfLrlESeo="), 1<<40); err == nil {
+		t.Fatal("an unknown version must not verify")
+	}
+	if _, err := VerifyWebhook(body, secret, hdr("v2,AAAA v1,vCbRyIyhxI/f0GMNNjOj1oHXbrygn/95aXhfLrlESeo="), 1<<40); err != nil {
+		t.Fatalf("v1 next to an unknown version should verify: %v", err)
+	}
+}

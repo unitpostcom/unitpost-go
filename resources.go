@@ -595,6 +595,15 @@ func (x *Sms) RemoveJoinKeyword(ctx context.Context, numberID, keywordID string)
 	return x.http.request(ctx, "DELETE", "/sms/numbers/"+enc(numberID)+"/join-keywords/"+enc(keywordID), nil, nil, "")
 }
 
+// Readiness reports whether the workspace can text a country right now, and
+// what is missing if not: can_send, the sender routing would use and blockers,
+// separately for transactional and marketing texts. Sends and charges nothing.
+// Params: "country" (ISO 3166-1 alpha-2, required) and "brand_id" (default:
+// the workspace's default SMS brand).
+func (x *Sms) Readiness(ctx context.Context, params map[string]string) (any, error) {
+	return x.http.request(ctx, "GET", "/sms/readiness", q(params), nil, "")
+}
+
 // Stats returns SMS delivery stats over a rolling window ("days": 1–365,
 // default 30): queued, sent, delivered, failed, suppressed, canceled, inbound
 // and segments billed, with delivery, failure and suppression rates. No opens
@@ -762,6 +771,12 @@ func (x *Contacts) Create(ctx context.Context, body any) (any, error) {
 func (x *Contacts) Get(ctx context.Context, idOrEmail string) (any, error) {
 	return x.http.request(ctx, "GET", "/contacts/"+enc(idOrEmail), nil, nil, "")
 }
+
+// GetWithParams is Get with query parameters: {"expand": "commerce"} adds the
+// contact's shopping totals from connected stores ("commerce", read-only).
+func (x *Contacts) GetWithParams(ctx context.Context, idOrEmail string, params map[string]string) (any, error) {
+	return x.http.request(ctx, "GET", "/contacts/"+enc(idOrEmail), q(params), nil, "")
+}
 func (x *Contacts) Update(ctx context.Context, idOrEmail string, body any) (any, error) {
 	return x.http.request(ctx, "PATCH", "/contacts/"+enc(idOrEmail), nil, body, "")
 }
@@ -824,6 +839,14 @@ func (x *Contacts) ListSegments(ctx context.Context, idOrEmail string) (any, err
 	return x.http.request(ctx, "GET", "/contacts/"+enc(idOrEmail)+"/segments", nil, nil, "")
 }
 
+// ListOrders lists the contact's orders from its connected stores, newest
+// first: lines, refunds, status, the placed fact ("placed_event_id") and
+// whether a message earned its revenue ("credit"). Read-only;
+// cursor-paginated with "limit", "after" and "before".
+func (x *Contacts) ListOrders(ctx context.Context, idOrEmail string, params map[string]string) (any, error) {
+	return x.http.request(ctx, "GET", "/contacts/"+enc(idOrEmail)+"/orders", q(params), nil, "")
+}
+
 // Export exports contacts to a CSV file (202), as the Contacts page's Export
 // does. body is optional: the filters "q", "status", "phone", "segment_id"
 // and "segment_subscription" (as on List) keep the matching contacts; nil
@@ -854,6 +877,281 @@ func (x *Contacts) SetField(ctx context.Context, body any, opts ...RequestOption
 // and "not_found" (not in this workspace, or already deleted), so a retry is safe; "failed" lists the ones still there, to send again.
 func (x *Contacts) BulkDelete(ctx context.Context, body any) (any, error) {
 	return x.http.request(ctx, "POST", "/contacts/bulk-delete", nil, body, "")
+}
+
+// ListTags returns the contact's tags, each with where it came from and when.
+func (x *Contacts) ListTags(ctx context.Context, idOrEmail string) (any, error) {
+	return x.http.request(ctx, "GET", "/contacts/"+enc(idOrEmail)+"/tags", nil, nil, "")
+}
+
+// UpdateTags adds and removes tags on one contact ({"add": [...], "remove":
+// [...]}: names or tag_ ids, up to 100 each; a new name creates the tag).
+// Only a real change fires contact.updated and the Tag added trigger.
+func (x *Contacts) UpdateTags(ctx context.Context, idOrEmail string, body any) (any, error) {
+	return x.http.request(ctx, "PATCH", "/contacts/"+enc(idOrEmail)+"/tags", nil, body, "")
+}
+
+// SetTags adds and removes tags on many contacts as a background job (202):
+// "add" / "remove" and exactly one of "contact_ids", "emails" or
+// "segment_id". Follow it with Jobs.Get. Pass WithIdempotencyKey so a retry
+// answers the same job; without it the SDK mints a key per call.
+func (x *Contacts) SetTags(ctx context.Context, body any, opts ...RequestOption) (any, error) {
+	return x.http.request(ctx, "POST", "/contacts/set-tags", nil, body, idempotencyKeyFrom(opts))
+}
+
+// ContactTags is the workspace's tag catalog ("tag_" ids).
+type ContactTags struct{ http *httpClient }
+
+// List lists tags. params: "q", "limit", "after", "before".
+func (x *ContactTags) List(ctx context.Context, params map[string]string) (any, error) {
+	return x.http.request(ctx, "GET", "/contact-tags", q(params), nil, "")
+}
+
+// ListAll iterates every row of /contact-tags across pages (see Pager).
+func (x *ContactTags) ListAll(params map[string]string) *Pager {
+	return newPager(x.http, "/contact-tags", params)
+}
+func (x *ContactTags) Create(ctx context.Context, body any) (any, error) {
+	return x.http.request(ctx, "POST", "/contact-tags", nil, body, "")
+}
+
+// Get returns one tag, with its holder count (`contact_count`).
+func (x *ContactTags) Get(ctx context.Context, id string) (any, error) {
+	return x.http.request(ctx, "GET", "/contact-tags/"+enc(id), nil, nil, "")
+}
+func (x *ContactTags) Update(ctx context.Context, id string, body any) (any, error) {
+	return x.http.request(ctx, "PATCH", "/contact-tags/"+enc(id), nil, body, "")
+}
+
+// Delete deletes a tag: nil (204) at once, a job (202) over 5,000 holders, a
+// 409 while a segment or live automation uses it.
+func (x *ContactTags) Delete(ctx context.Context, id string) (any, error) {
+	return x.http.request(ctx, "DELETE", "/contact-tags/"+enc(id), nil, nil, "")
+}
+
+// IntegrationConnections: Connected stores (`/integrations/connections`).
+type IntegrationConnections struct{ http *httpClient }
+
+// List: The workspace's connected stores (cursor-paginated).
+func (x *IntegrationConnections) List(ctx context.Context, params map[string]string) (any, error) {
+	return x.http.request(ctx, "GET", "/integrations/connections", q(params), nil, "")
+}
+
+// ListAll iterates every row of List across pages (see Pager).
+func (x *IntegrationConnections) ListAll(params map[string]string) *Pager {
+	return newPager(x.http, "/integrations/connections", params)
+}
+
+// Create: Connect a store.
+func (x *IntegrationConnections) Create(ctx context.Context, body any) (any, error) {
+	return x.http.request(ctx, "POST", "/integrations/connections", nil, body, "")
+}
+
+// Get: One connection, with its setup state.
+func (x *IntegrationConnections) Get(ctx context.Context, id string) (any, error) {
+	return x.http.request(ctx, "GET", "/integrations/connections/"+enc(id), nil, nil, "")
+}
+
+// Update: Rename a connection or change its settings.
+func (x *IntegrationConnections) Update(ctx context.Context, id string, body any) (any, error) {
+	return x.http.request(ctx, "PATCH", "/integrations/connections/"+enc(id), nil, body, "")
+}
+
+// Delete: Disconnect a store; its data stays until you delete it.
+func (x *IntegrationConnections) Delete(ctx context.Context, id string) (any, error) {
+	return x.http.request(ctx, "DELETE", "/integrations/connections/"+enc(id), nil, nil, "")
+}
+
+// SetSigningKey: Set the key the store signs its webhooks with.
+func (x *IntegrationConnections) SetSigningKey(ctx context.Context, id string, body any) (any, error) {
+	return x.http.request(ctx, "PUT", "/integrations/connections/"+enc(id)+"/signing-key", nil, body, "")
+}
+
+// Test: Check the connection against the store now.
+func (x *IntegrationConnections) Test(ctx context.Context, id string) (any, error) {
+	return x.http.request(ctx, "POST", "/integrations/connections/"+enc(id)+"/test", nil, nil, "")
+}
+
+// SetCredentials: Set the store's API credentials (the shop domain and a custom app's client ID and secret).
+func (x *IntegrationConnections) SetCredentials(ctx context.Context, id string, body any) (any, error) {
+	return x.http.request(ctx, "PUT", "/integrations/connections/"+enc(id)+"/credentials", nil, body, "")
+}
+
+// ListWebhooks: The webhooks the store has for this connection.
+func (x *IntegrationConnections) ListWebhooks(ctx context.Context, id string) (any, error) {
+	return x.http.request(ctx, "GET", "/integrations/connections/"+enc(id)+"/webhooks", nil, nil, "")
+}
+
+// Reconcile: Shopify's order count and total per month against Unitpost's.
+func (x *IntegrationConnections) Reconcile(ctx context.Context, id string) (any, error) {
+	return x.http.request(ctx, "GET", "/integrations/connections/"+enc(id)+"/reconcile", nil, nil, "")
+}
+
+// SyncWebhooks: Create the store's missing webhooks and fix the wrong ones.
+func (x *IntegrationConnections) SyncWebhooks(ctx context.Context, id string) (any, error) {
+	return x.http.request(ctx, "POST", "/integrations/connections/"+enc(id)+"/webhooks/sync", nil, nil, "")
+}
+
+// GetCatalog: What the product index holds for this store: product,
+// collection and variant counts, when it was last read, and whether the store
+// granted access to its products.
+func (x *IntegrationConnections) GetCatalog(ctx context.Context, id string) (any, error) {
+	return x.http.request(ctx, "GET", "/integrations/connections/"+enc(id)+"/catalog", nil, nil, "")
+}
+
+// SyncCatalog: Read the store's whole catalog again, in the background (202,
+// the catalog with status "syncing"). A read already going is left alone.
+func (x *IntegrationConnections) SyncCatalog(ctx context.Context, id string) (any, error) {
+	return x.http.request(ctx, "POST", "/integrations/connections/"+enc(id)+"/catalog/sync", nil, nil, "")
+}
+
+// DeleteData: Schedule the erase of the store's data in Unitpost (202). Needs integrations:manage and contacts:write.
+func (x *IntegrationConnections) DeleteData(ctx context.Context, id string) (any, error) {
+	return x.http.request(ctx, "POST", "/integrations/connections/"+enc(id)+"/data/delete", nil, nil, "")
+}
+
+// RestoreData: Undo a scheduled erase before it runs.
+func (x *IntegrationConnections) RestoreData(ctx context.Context, id string) (any, error) {
+	return x.http.request(ctx, "POST", "/integrations/connections/"+enc(id)+"/data/restore", nil, nil, "")
+}
+
+// ReleaseHold: Start a held mass change's automations, or keep it quiet (`decision`: `start` or `keep_quiet`).
+func (x *IntegrationConnections) ReleaseHold(ctx context.Context, id string, holdID string, body any) (any, error) {
+	return x.http.request(ctx, "POST", "/integrations/connections/"+enc(id)+"/holds/"+enc(holdID)+"/release", nil, body, "")
+}
+
+// IntegrationDeliveries: A connection's webhook deliveries.
+type IntegrationDeliveries struct{ http *httpClient }
+
+// List: The store's webhook deliveries, newest first (cursor-paginated; filter with status).
+func (x *IntegrationDeliveries) List(ctx context.Context, id string, params map[string]string) (any, error) {
+	return x.http.request(ctx, "GET", "/integrations/connections/"+enc(id)+"/deliveries", q(params), nil, "")
+}
+
+// ListAll iterates every row of List across pages (see Pager).
+func (x *IntegrationDeliveries) ListAll(id string, params map[string]string) *Pager {
+	return newPager(x.http, "/integrations/connections/"+enc(id)+"/deliveries", params)
+}
+
+// Get: One delivery, with what it did.
+func (x *IntegrationDeliveries) Get(ctx context.Context, id string, deliveryID string) (any, error) {
+	return x.http.request(ctx, "GET", "/integrations/connections/"+enc(id)+"/deliveries/"+enc(deliveryID), nil, nil, "")
+}
+
+// Replay: Process one delivery again.
+func (x *IntegrationDeliveries) Replay(ctx context.Context, id string, deliveryID string) (any, error) {
+	return x.http.request(ctx, "POST", "/integrations/connections/"+enc(id)+"/deliveries/"+enc(deliveryID)+"/replay", nil, nil, "")
+}
+
+// ReplayAll: Process the failed deliveries again.
+func (x *IntegrationDeliveries) ReplayAll(ctx context.Context, id string) (any, error) {
+	return x.http.request(ctx, "POST", "/integrations/connections/"+enc(id)+"/deliveries/replay", nil, nil, "")
+}
+
+// IntegrationImports: A connection's imports (order history, customers).
+type IntegrationImports struct{ http *httpClient }
+
+// List: The store's imports, newest first (cursor-paginated).
+func (x *IntegrationImports) List(ctx context.Context, id string, params map[string]string) (any, error) {
+	return x.http.request(ctx, "GET", "/integrations/connections/"+enc(id)+"/imports", q(params), nil, "")
+}
+
+// ListAll iterates every row of List across pages (see Pager).
+func (x *IntegrationImports) ListAll(id string, params map[string]string) *Pager {
+	return newPager(x.http, "/integrations/connections/"+enc(id)+"/imports", params)
+}
+
+// Create: Start an import from the store (202).
+func (x *IntegrationImports) Create(ctx context.Context, id string, body any) (any, error) {
+	return x.http.request(ctx, "POST", "/integrations/connections/"+enc(id)+"/imports", nil, body, "")
+}
+
+// Get: One import, with its progress.
+func (x *IntegrationImports) Get(ctx context.Context, id string, importID string) (any, error) {
+	return x.http.request(ctx, "GET", "/integrations/connections/"+enc(id)+"/imports/"+enc(importID), nil, nil, "")
+}
+
+// Start: Start an import that waits for a confirm.
+func (x *IntegrationImports) Start(ctx context.Context, id string, importID string, body any) (any, error) {
+	return x.http.request(ctx, "POST", "/integrations/connections/"+enc(id)+"/imports/"+enc(importID)+"/start", nil, body, "")
+}
+
+// Cancel: Stop an import; what it imported stays.
+func (x *IntegrationImports) Cancel(ctx context.Context, id string, importID string) (any, error) {
+	return x.http.request(ctx, "POST", "/integrations/connections/"+enc(id)+"/imports/"+enc(importID)+"/cancel", nil, nil, "")
+}
+
+// AttributionSettingsResource: Attribution settings (`/attribution/settings`).
+type AttributionSettingsResource struct{ http *httpClient }
+
+// Get: The workspace's attribution settings (windows, reporting currency).
+func (x *AttributionSettingsResource) Get(ctx context.Context) (any, error) {
+	return x.http.request(ctx, "GET", "/attribution/settings", nil, nil, "")
+}
+
+// Update: Change the attribution settings.
+func (x *AttributionSettingsResource) Update(ctx context.Context, body any) (any, error) {
+	return x.http.request(ctx, "PATCH", "/attribution/settings", nil, body, "")
+}
+
+// AttributionReports: The attribution report (`/reports/attribution`).
+type AttributionReports struct{ http *httpClient }
+
+// Get: Revenue attributed to your emails and texts, with params days, from, to, date_basis, conversion, compare.
+func (x *AttributionReports) Get(ctx context.Context, params map[string]string) (any, error) {
+	return x.http.request(ctx, "GET", "/reports/attribution", q(params), nil, "")
+}
+
+// Products: Search the connected stores' products (`/products`): the ids a
+// segment's purchase condition names.
+type Products struct{ http *httpClient }
+
+// Search: Products in the product index, by title or handle. params: "search",
+// "store", "ids" (comma-separated store ids, at most 50), "limit",
+// "include_deleted", "after" (the last row's id while "has_more" is true),
+// "before". Returns {"object": "list", "has_more": ..., "data": [...]}.
+func (x *Products) Search(ctx context.Context, params map[string]string) (any, error) {
+	return x.http.request(ctx, "GET", "/products", q(params), nil, "")
+}
+
+// Collections: Search the connected stores' collections (`/collections`): the
+// ids a segment's purchase condition names.
+type Collections struct{ http *httpClient }
+
+// Search: Collections in the product index, by title or handle. params:
+// "search", "store", "ids" (comma-separated store ids, at most 50), "limit",
+// "include_deleted", "after" (the last row's id while "has_more" is true),
+// "before". Returns {"object": "list", "has_more": ..., "data": [...]}.
+func (x *Collections) Search(ctx context.Context, params map[string]string) (any, error) {
+	return x.http.request(ctx, "GET", "/collections", q(params), nil, "")
+}
+
+// Integrations: Connected stores: connections, their webhook deliveries and imports.
+type Integrations struct {
+	Connections *IntegrationConnections
+	Deliveries  *IntegrationDeliveries
+	Imports     *IntegrationImports
+}
+
+func newIntegrations(h *httpClient) *Integrations {
+	return &Integrations{
+		Connections: &IntegrationConnections{http: h},
+		Deliveries:  &IntegrationDeliveries{http: h},
+		Imports:     &IntegrationImports{http: h},
+	}
+}
+
+// Attribution: Revenue attribution: settings and the report.
+type Attribution struct {
+	Settings *AttributionSettingsResource
+	Report   *AttributionReports
+}
+
+func newAttribution(h *httpClient) *Attribution {
+	return &Attribution{
+		Settings: &AttributionSettingsResource{http: h},
+		Report:   &AttributionReports{http: h},
+	}
 }
 
 // ContactFields are custom contact attributes.
@@ -977,6 +1275,12 @@ func (x *Segments) PreviewFilter(ctx context.Context, body any) (any, error) {
 	return x.http.request(ctx, "POST", "/segments/preview", nil, body, "")
 }
 
+// ListStarters lists the starter segments: ready-made filters to create a
+// dynamic segment from. Needs segments:read.
+func (x *Segments) ListStarters(ctx context.Context) (any, error) {
+	return x.http.request(ctx, "GET", "/segments/starters", nil, nil, "")
+}
+
 // AllContacts returns the workspace's managed "All subscribed contacts"
 // segment, the dashboard's "Everyone subscribed" campaign target: made the
 // first time you ask (201), the same segment after that (200). It sends no
@@ -1060,6 +1364,7 @@ func (x *Campaigns) Update(ctx context.Context, id string, body any) (any, error
 func (x *Campaigns) Delete(ctx context.Context, id string) (any, error) {
 	return x.http.request(ctx, "DELETE", "/email/campaigns/"+enc(id), nil, nil, "")
 }
+
 // Send a draft: it arms its saved scheduled_at while that is still ahead,
 // otherwise it sends NOW. SendWith takes a body to choose the time.
 func (x *Campaigns) Send(ctx context.Context, id string) (any, error) {
@@ -1686,7 +1991,7 @@ func (x *LibraryImages) ForceDelete(ctx context.Context, id string) (any, error)
 }
 
 // Branding is the look marketing emails' footer and the hosted unsubscribe
-// page share, as Settings → Brand shows it. Reading it needs templates:read;
+// page share, as Settings → Unsubscribe and footer shows it. Reading it needs templates:read;
 // the writes need branding:write, which no key preset grants: tick it on the
 // key.
 type Branding struct{ http *httpClient }
@@ -2028,11 +2333,22 @@ func (x *Events) Emit(ctx context.Context, body any, opts ...RequestOption) (any
 	return x.http.request(ctx, "POST", "/events", nil, b, "")
 }
 
+// EmitBatch records up to 500 live events in one request (200). Each item is
+// answered on its own: "data" the accepted ones, "errors" the refused ones, by
+// "index". An item's idempotency_key deduplicates for 24 hours, as on Emit.
+// Pass one on every item to make a retry safe.
+func (x *Events) EmitBatch(ctx context.Context, body any) (any, error) {
+	return x.http.request(ctx, "POST", "/events/batch", nil, body, "")
+}
+
 // ListDefinitions lists the event names this workspace has emitted, with the
 // payload keys seen. Needs automations:read.
 func (x *Events) ListDefinitions(ctx context.Context) (any, error) {
 	return x.http.request(ctx, "GET", "/events/definitions", nil, nil, "")
 }
+
+// `GET`/`PATCH /events/properties` ship with event history: they come back
+// here when EVENT_HISTORY_LAUNCHED publishes them (Gemini r8 on #2139).
 
 // bodyWithIdempotencyKey is body (a JSON object) carrying "idempotency_key":
 // the body's own, else the caller's WithIdempotencyKey, else a minted one.

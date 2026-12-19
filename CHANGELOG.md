@@ -9,6 +9,16 @@ change that bumps the version (docs/sdk/RELEASING.md).
 
 ## Unreleased
 
+## 0.10.0
+
+- Added: connected stores: `client.Integrations.Connections` (`List`, `ListAll`, `Create`, `Get`, `Update`, `Delete`, `SetSigningKey`, `SetCredentials`, `Test`, `ListWebhooks`, `SyncWebhooks`, `DeleteData`, `RestoreData`, `GetCatalog`, `SyncCatalog`, `Reconcile`, `ReleaseHold`), `client.Integrations.Deliveries` (`List`, `ListAll`, `Get`, `Replay`, `ReplayAll`), `client.Integrations.Imports` (`List`, `ListAll`, `Create`, `Get`, `Start`, `Cancel`), `client.Attribution.Settings` (`Get`, `Update`) and `client.Attribution.Report.Get`.
+- Added: contact tags. `client.ContactTags` (`List`, `ListAll`, `Create`, `Get`, `Update`, `Delete`); one contact's tags with `client.Contacts.ListTags` and `client.Contacts.UpdateTags` (`add`, `remove`); `client.Contacts.SetTags` adds and removes tags on up to 1,000 contacts by id or email, or on a whole segment, as a job. The contacts list takes a `tag` filter, and creating a contact takes `tags`.
+- Added: `external_id`, your own id for a person, on contact create and update, and as a filter on the contacts list.
+- Added: shopping data from connected stores. `client.Contacts.ListOrders` lists a contact's orders; `expand: "commerce"` on the contacts list and on a contact's read adds their shopping totals. `client.Products.Search` and `client.Collections.Search` find the ids a segment's purchase rule names.
+- Added: `client.Segments.ListStarters` lists ready-made segments. Segment filters take new condition kinds: tag, purchase, shopping totals, engagement, most engaged, member of another segment, reachable, event counts and sums, and consent.
+- Added: `client.Events.EmitBatch` records up to 500 events in one call (one item's problem refuses only that item). An event takes `value` and `currency`, so it can count as revenue.
+- Added: `client.Sms.Readiness` says whether the workspace can text a country now, and what is missing. An SMS send and SMS campaigns take `brand_id` and `click_tracking`; email and SMS campaigns and domain updates take `link_tagging`. Webhooks can receive `sms.clicked`.
+
 ## 0.9.0
 
 - Added: `client.Contacts.BulkDelete` deletes up to 1,000 contacts in one call (`contact_ids` or `emails`), and `client.Suppressions.BulkDelete` removes up to 100 suppressions (`suppression_ids` or `emails`). Each answers `deleted`, `not_found` and `failed`; one that isn't there is not an error, so a retry after a timeout is safe. See the API changelog for 2026-12-11.

@@ -140,6 +140,9 @@ type Sms struct {
 	Status string `json:"status"`
 	// One of: transactional, marketing.
 	Type string `json:"type"`
+	// The text as it went out. With link tracking on (`click_tracking: true`), each
+	// link appears as its short link (`https://<link domain>/t/s/<code>`), not as
+	// the URL you sent; the destinations are in the `sms.clicked` events.
 	Body *string `json:"body"`
 	// Billed units. Outbound: segments. Inbound: the received text's segments when
 	// it was charged ($0.008 a segment in the US and $0.004 in Canada; a text
@@ -195,6 +198,12 @@ type Sms struct {
 	// The tags the text was sent with (`tags` on `POST /sms`), in the order given.
 	// Empty for a text sent without tags and for received texts.
 	Tags []SmsTagsItem `json:"tags,omitempty"`
+	// Whether this text's links were swapped for tracked short links (ADR-0247).
+	// Null on received texts and on texts sent before link tracking existed.
+	ClickTracking *bool `json:"click_tracking,omitempty"`
+	// When a recipient first tapped one of the text's tracked links; null until
+	// then. Each tap also fires `sms.clicked`.
+	ClickedAt *string `json:"clicked_at,omitempty"`
 }
 
 // SmsBrand is the `SmsBrand` object from the public API.

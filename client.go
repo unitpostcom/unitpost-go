@@ -17,14 +17,25 @@ type Options struct {
 
 // Client is the Unitpost API client. Construct once, reuse everywhere.
 type Client struct {
-	Email         *Email
+	Email *Email
 	// Sms is the SMS channel. Available on paid plans: on the free plan Send
 	// returns a 403 with code limit_reached; reads keep working.
 	Sms           *Sms
 	Contacts      *Contacts
 	ContactFields *ContactFields
-	Segments     *Segments
-	BrandKits    *BrandKits
+	ContactTags   *ContactTags
+	// Connected stores: connections, their webhook deliveries and imports.
+	Integrations *Integrations
+	// Revenue attribution: settings and the report.
+	Attribution *Attribution
+	// Products searches the connected stores' products: the ids a segment's
+	// purchase condition names.
+	Products *Products
+	// Collections searches the connected stores' collections: the ids a
+	// segment's purchase condition names.
+	Collections *Collections
+	Segments    *Segments
+	BrandKits   *BrandKits
 	// LibraryImages is the image library templates embed (/img/… paths).
 	LibraryImages *LibraryImages
 	// Files are files handed to the API for one purpose, used by file_id.
@@ -50,8 +61,8 @@ type Client struct {
 	Automations *Automations
 	// Events records custom events (Emit, needs events:emit) and lists the
 	// event names seen (ListDefinitions).
-	Events *Events
-	SpendCaps    *SpendCaps // monthly spend caps (Get, Update); Update needs spend_caps:write, on no key preset
+	Events    *Events
+	SpendCaps *SpendCaps // monthly spend caps (Get, Update); Update needs spend_caps:write, on no key preset
 }
 
 // New reads UNITPOST_API_KEY from the environment.
@@ -65,6 +76,11 @@ func NewWithOptions(opts Options) *Client {
 		Sms:           newSms(h),
 		Contacts:      &Contacts{http: h},
 		ContactFields: &ContactFields{http: h},
+		ContactTags:   &ContactTags{http: h},
+		Integrations:  newIntegrations(h),
+		Attribution:   newAttribution(h),
+		Products:      &Products{http: h},
+		Collections:   &Collections{http: h},
 		Segments:      &Segments{http: h},
 		BrandKits:     &BrandKits{http: h},
 		LibraryImages: &LibraryImages{http: h},

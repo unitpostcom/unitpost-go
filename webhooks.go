@@ -68,8 +68,13 @@ func VerifyWebhook(payload string, secret string, headers http.Header, tolerance
 	return parsed, nil
 }
 
+// secretKeyBytes reads the key after "whsec_" as base64 in either alphabet:
+// secrets made before 2026-12-20 are base64url and may hold "-" or "_", newer
+// ones are letters and digits only, and the same key written with "+" and "/"
+// (as the svix libraries expect it) reads the same.
 func secretKeyBytes(secret string) ([]byte, error) {
 	raw := strings.TrimPrefix(secret, "whsec_")
+	raw = strings.NewReplacer("+", "-", "/", "_").Replace(raw)
 	if pad := (4 - len(raw)%4) % 4; pad != 0 {
 		raw += strings.Repeat("=", pad)
 	}

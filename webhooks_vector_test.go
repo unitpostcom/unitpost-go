@@ -42,3 +42,16 @@ func TestSignatureVersionDispatch(t *testing.T) {
 		t.Fatalf("v1 next to an unknown version should verify: %v", err)
 	}
 }
+
+// The vector's key written in standard base64 ("+" "/"), as svix libraries expect it, verifies the same.
+// Before 2026-12-20 this SDK read base64url only and refused it.
+func TestVectorKeyInStandardBase64(t *testing.T) {
+	const body = `{"type":"vector.test","id":"6f2d4c1a-8b3e-4f5a-9c7d-0e1f2a3b4c5d","data":{"kit":"dna"}}`
+	h := http.Header{}
+	h.Set("svix-id", "6f2d4c1a-8b3e-4f5a-9c7d-0e1f2a3b4c5d")
+	h.Set("svix-timestamp", "1793000000")
+	h.Set("svix-signature", "v1,vCbRyIyhxI/f0GMNNjOj1oHXbrygn/95aXhfLrlESeo=")
+	if _, err := VerifyWebhook(body, "whsec_CzBVep/E6Q4zWH2ix+wRNluApcrvFDle", h, 1<<40); err != nil {
+		t.Fatalf("the standard-base64 spelling should verify: %v", err)
+	}
+}

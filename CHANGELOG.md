@@ -9,6 +9,12 @@ change that bumps the version (docs/sdk/RELEASING.md).
 
 ## Unreleased
 
+## 0.11.0
+
+- Removed: `ApiKeys.Create` and `ApiKeys.Delete`. Creating and revoking keys needs a signed-in dashboard session, so with an API key these calls were always refused; do it in the dashboard (API Keys). Listing keys and reading a key's usage stay.
+- Added: `RetryAfterSeconds` (`*int`) on API errors: the server's `Retry-After` in whole seconds (429/503), so you can schedule the next try after the SDK's retries run out. Absent when the response sent none.
+- Fixed: `VerifyWebhook` reads a signing secret written in standard base64 (`+` and `/` after `whsec_`), as svix libraries take it, not only base64url. Webhook signing secrets issued from 2026-12-20 are letters and digits only and read the same either way.
+
 ## 0.10.0
 
 - Added: connected stores: `client.Integrations.Connections` (`List`, `ListAll`, `Create`, `Get`, `Update`, `Delete`, `SetSigningKey`, `SetCredentials`, `Test`, `ListWebhooks`, `SyncWebhooks`, `DeleteData`, `RestoreData`, `GetCatalog`, `SyncCatalog`, `Reconcile`, `ReleaseHold`), `client.Integrations.Deliveries` (`List`, `ListAll`, `Get`, `Replay`, `ReplayAll`), `client.Integrations.Imports` (`List`, `ListAll`, `Create`, `Get`, `Start`, `Cancel`), `client.Attribution.Settings` (`Get`, `Update`) and `client.Attribution.Report.Get`.

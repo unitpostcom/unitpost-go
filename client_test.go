@@ -95,6 +95,41 @@ func TestErrorWithoutDocURL(t *testing.T) {
 	}
 }
 
+// A 429's Retry-After reaches the caller as whole seconds once the SDK's own
+// retries are done (here: none, MaxRetries 0).
+func TestErrorCarriesRetryAfterSeconds(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Retry-After", "7")
+		w.WriteHeader(429)
+		io.WriteString(w, `{"error":{"code":"rate_limited","message":"slow down"}}`)
+	}))
+	defer srv.Close()
+	c := NewWithOptions(Options{APIKey: "test_key", BaseURL: srv.URL, HTTPClient: srv.Client(), MaxRetries: 0, MaxRetriesSet: true})
+	_, err := c.Usage.Get(context.Background())
+	ue, ok := err.(*Error)
+	if !ok || ue.Status != 429 {
+		t.Fatalf("err=%v", err)
+	}
+	if ue.RetryAfterSeconds == nil || *ue.RetryAfterSeconds != 7 {
+		t.Fatalf("RetryAfterSeconds=%v", ue.RetryAfterSeconds)
+	}
+}
+
+// An error response without Retry-After leaves RetryAfterSeconds nil.
+func TestErrorWithoutRetryAfter(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(404)
+		io.WriteString(w, `{"error":{"code":"not_found","message":"no such email"}}`)
+	}))
+	defer srv.Close()
+	c := NewWithOptions(Options{APIKey: "test_key", BaseURL: srv.URL, HTTPClient: srv.Client()})
+	_, err := c.Email.Get(context.Background(), "em_missing")
+	ue, ok := err.(*Error)
+	if !ok || ue.Status != 404 || ue.RetryAfterSeconds != nil {
+		t.Fatalf("err=%#v", err)
+	}
+}
+
 // A planned maintenance window: the edge answers every request with this 503.
 // A keyless write is not retried, and the body's code and message reach the
 // caller unchanged (no generic 5xx error).

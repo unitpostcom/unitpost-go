@@ -1831,12 +1831,6 @@ func (x *APIKeys) List(ctx context.Context, params map[string]string) (any, erro
 func (x *APIKeys) ListAll(params map[string]string) *Pager {
 	return newPager(x.http, "/api-keys", params)
 }
-func (x *APIKeys) Create(ctx context.Context, body any) (any, error) {
-	return x.http.request(ctx, "POST", "/api-keys", nil, body, "")
-}
-func (x *APIKeys) Delete(ctx context.Context, id string) (any, error) {
-	return x.http.request(ctx, "DELETE", "/api-keys/"+enc(id), nil, nil, "")
-}
 
 // Usage is one key's last 24 hours: how many requests it made, how many were
 // answered 4xx, 5xx or 429, and when it was last used. Check it before you

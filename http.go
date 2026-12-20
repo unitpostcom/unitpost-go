@@ -21,7 +21,7 @@ import (
 )
 
 const (
-	SDKVersion     = "0.10.0"
+	SDKVersion     = "0.11.0"
 	DefaultBaseURL = "https://www.unitpost.com"
 )
 
@@ -41,6 +41,11 @@ type Error struct {
 	// DocURL links the guide that explains the error and how to fix it
 	// (e.g. the rate-limits guide on a 429). Empty when the API sent none.
 	DocURL string
+	// RetryAfterSeconds is the server's Retry-After (on a 429 or 503) in
+	// whole seconds, rounded up. Set on the error you get after the SDK's own
+	// retries ran out, so you can schedule the next try. Nil when the
+	// response sent none (and on network errors).
+	RetryAfterSeconds *int
 }
 
 func (e *Error) Error() string { return e.Code + ": " + e.Message }
@@ -182,7 +187,17 @@ func (c *httpClient) attempt(ctx context.Context, method, path string, query url
 				}
 			}
 		}
-		return nil, &Error{Code: code, Message: msg, Status: res.StatusCode, RequestID: res.Header.Get("X-Request-Id"), Details: details, DocURL: docURL}, retryAfter
+		var retryAfterSeconds *int
+		if retryAfter >= 0 {
+			// Capped at math.MaxInt: a huge header is MaxInt64 ns (~9.2e9 s),
+			// more than a 32-bit int holds.
+			secs := math.MaxInt
+			if ceil := math.Ceil(retryAfter.Seconds()); ceil < float64(math.MaxInt) {
+				secs = int(ceil)
+			}
+			retryAfterSeconds = &secs
+		}
+		return nil, &Error{Code: code, Message: msg, Status: res.StatusCode, RequestID: res.Header.Get("X-Request-Id"), Details: details, DocURL: docURL, RetryAfterSeconds: retryAfterSeconds}, retryAfter
 	}
 	return parsed, nil, noRetryAfter
 }

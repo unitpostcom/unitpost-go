@@ -9,6 +9,12 @@ change that bumps the version (docs/sdk/RELEASING.md).
 
 ## Unreleased
 
+## 0.12.0
+
+- Added: `Sms.Campaigns.Stats(ctx, id)` and `Sms.Campaigns.ListStats(ctx, ids)`: an SMS campaign's results, or those of up to 100 campaigns at once: texts sent, delivered and failed, recipients skipped, texts held by quiet hours, tracked-link taps, segments billed, the delivery and click rates, and revenue.
+- Added: `Attribution.List(ctx, params)` / `Attribution.ListAll(params)` and `Attribution.Get(ctx, id)`: the orders behind every revenue figure, each with the message credited with it (`GET /attributions`).
+- Added: `Integrations.Connections.Create(ctx, body, unitpost.WithIdempotencyKey(k))`: a retry returns the first connection instead of making a second. A key is minted when you pass none.
+
 ## 0.11.0
 
 - Removed: `ApiKeys.Create` and `ApiKeys.Delete`. Creating and revoking keys needs a signed-in dashboard session, so with an API key these calls were always refused; do it in the dashboard (API Keys). Listing keys and reading a key's usage stay.

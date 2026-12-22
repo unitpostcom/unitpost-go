@@ -178,6 +178,19 @@ func (x *SmsCampaigns) ListRecipients(ctx context.Context, id string, params map
 	return x.http.request(ctx, "GET", "/sms/campaigns/"+enc(id)+"/recipients", q(params), nil, "")
 }
 
+// Stats returns the SMS campaign's results: texts sent, delivered and failed,
+// skips, tapped links, segments billed, the delivery and click rates, and revenue.
+func (x *SmsCampaigns) Stats(ctx context.Context, id string) (any, error) {
+	return x.http.request(ctx, "GET", "/sms/campaigns/"+enc(id)+"/stats", nil, nil, "")
+}
+
+// ListStats returns Stats for up to 100 SMS campaigns in one read (1–100 ids).
+// An id that isn't one of this workspace's SMS campaigns is left out of data;
+// has_more is always false.
+func (x *SmsCampaigns) ListStats(ctx context.Context, ids []string) (any, error) {
+	return x.http.request(ctx, "GET", "/sms/campaigns/stats", url.Values{"ids": {strings.Join(ids, ",")}}, nil, "")
+}
+
 // SmsTopics are SMS subscription topics (independent from email topics);
 // Delete archives.
 type SmsTopics struct{ http *httpClient }
@@ -942,9 +955,10 @@ func (x *IntegrationConnections) ListAll(params map[string]string) *Pager {
 	return newPager(x.http, "/integrations/connections", params)
 }
 
-// Create: Connect a store.
-func (x *IntegrationConnections) Create(ctx context.Context, body any) (any, error) {
-	return x.http.request(ctx, "POST", "/integrations/connections", nil, body, "")
+// Create: Connect a store. Pass WithIdempotencyKey so a retry returns the
+// first connection instead of making a second; without it the SDK mints one.
+func (x *IntegrationConnections) Create(ctx context.Context, body any, opts ...RequestOption) (any, error) {
+	return x.http.request(ctx, "POST", "/integrations/connections", nil, body, idempotencyKeyFrom(opts))
 }
 
 // Get: One connection, with its setup state.
@@ -1143,15 +1157,37 @@ func newIntegrations(h *httpClient) *Integrations {
 
 // Attribution: Revenue attribution: settings and the report.
 type Attribution struct {
+	http     *httpClient
 	Settings *AttributionSettingsResource
 	Report   *AttributionReports
 }
 
 func newAttribution(h *httpClient) *Attribution {
 	return &Attribution{
+		http:     h,
 		Settings: &AttributionSettingsResource{http: h},
 		Report:   &AttributionReports{http: h},
 	}
+}
+
+// List: The orders behind every revenue figure, newest first
+// (cursor-paginated): one row per conversion, with its amounts and `credit`
+// (the message credited with it, or null). Params: limit, after, before, and
+// the filters campaign_id, automation_id, contact_id, connection_id, channel
+// ("email" or "sms"), credited ("true" or "false"), occurred_after /
+// occurred_before and sent_after / sent_before (ISO 8601).
+func (x *Attribution) List(ctx context.Context, params map[string]string) (any, error) {
+	return x.http.request(ctx, "GET", "/attributions", q(params), nil, "")
+}
+
+// ListAll iterates every row of List across pages (see Pager).
+func (x *Attribution) ListAll(params map[string]string) *Pager {
+	return newPager(x.http, "/attributions", params)
+}
+
+// Get: One attribution row (`attr_…`).
+func (x *Attribution) Get(ctx context.Context, id string) (any, error) {
+	return x.http.request(ctx, "GET", "/attributions/"+enc(id), nil, nil, "")
 }
 
 // ContactFields are custom contact attributes.

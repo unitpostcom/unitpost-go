@@ -55,3 +55,24 @@ func TestVectorKeyInStandardBase64(t *testing.T) {
 		t.Fatalf("the standard-base64 spelling should verify: %v", err)
 	}
 }
+
+func TestWebhookEventsGivesAListForBothFormats(t *testing.T) {
+	one := map[string]any{"type": "email.delivered", "event_id": "e1"}
+	two := map[string]any{"type": "email.bounced", "event_id": "e2"}
+	batch := WebhookEvents(map[string]any{"batch_id": "b1", "events": []any{one, two}})
+	if len(batch) != 2 || batch[1].(map[string]any)["event_id"] != "e2" {
+		t.Fatalf("batch: got %v", batch)
+	}
+	if got := WebhookEvents(map[string]any{"batch_id": "b1", "events": []any{}}); len(got) != 0 {
+		t.Fatalf("empty batch: got %v", got)
+	}
+	single := WebhookEvents(one)
+	if len(single) != 1 || single[0].(map[string]any)["event_id"] != "e1" {
+		t.Fatalf("single: got %v", single)
+	}
+	// A single event that happens to have an "events" key is still one event.
+	custom := map[string]any{"type": "order.placed", "events": []any{1, 2}}
+	if got := WebhookEvents(custom); len(got) != 1 {
+		t.Fatalf("custom: got %v", got)
+	}
+}

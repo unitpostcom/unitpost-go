@@ -94,3 +94,17 @@ func abs(n int64) int64 {
 	}
 	return n
 }
+
+// WebhookEvents returns the events of a verified delivery as a list, whichever
+// format the endpoint has. A batched endpoint's request is {batch_id, events}
+// and gives its events; a request that carries one event gives a list of that
+// one. Dedupe on each event's event_id: a retried batch has a new batch_id.
+func WebhookEvents(payload any) []any {
+	if body, ok := payload.(map[string]any); ok {
+		_, hasID := body["batch_id"].(string)
+		if events, isList := body["events"].([]any); hasID && isList {
+			return events
+		}
+	}
+	return []any{payload}
+}

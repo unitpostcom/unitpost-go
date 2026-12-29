@@ -327,3 +327,76 @@ func TestDoesNotRetry429SendingCap(t *testing.T) {
 		}
 	}
 }
+
+func TestKeyWithALineBreakOrSpacesAtItsEndsWorks(t *testing.T) {
+	var gotAuth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		io.WriteString(w, `{}`)
+	}))
+	defer srv.Close()
+	for _, key := range []string{"up_FAKEKEY\n", "up_FAKEKEY\r\n", "  up_FAKEKEY\t"} {
+		c := NewWithOptions(Options{APIKey: key, BaseURL: srv.URL, HTTPClient: srv.Client()})
+		if _, err := c.Usage.Get(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if gotAuth != "Bearer up_FAKEKEY" {
+			t.Fatalf("auth=%q", gotAuth)
+		}
+	}
+}
+
+func TestAKeyThatCannotBeSentNeverShowsUpInTheError(t *testing.T) {
+	c := NewWithOptions(Options{APIKey: "up_FAKE\nKEY", BaseURL: "http://127.0.0.1:1", MaxRetries: 0, MaxRetriesSet: true})
+	_, err := c.Usage.Get(context.Background())
+	ue, ok := err.(*Error)
+	if !ok || ue.Code != "network_error" {
+		t.Fatal("want a network_error")
+	}
+	if strings.Contains(ue.Error()+ue.Message, "FAKE") || strings.Contains(ue.Error()+ue.Message, "KEY") {
+		t.Fatal("the key is in the error text")
+	}
+}
+
+// A 200 whose body breaks off is not a success with no data: it is retried
+// when that is safe, and else a network_error.
+func TestACutOffResponseIsAnError(t *testing.T) {
+	calls, cut := 0, 1
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if calls <= cut {
+			w.Header().Set("Content-Length", "100")
+			io.WriteString(w, `{"id":`)
+			return
+		}
+		io.WriteString(w, `{"id":"em_1"}`)
+	}))
+	defer srv.Close()
+	h := newHTTP(Options{APIKey: "test_key", BaseURL: srv.URL, HTTPClient: srv.Client()})
+	h.retryBaseDelay = time.Millisecond
+
+	data, err := h.request(context.Background(), http.MethodPost, "/email", nil, map[string]any{}, "key-1")
+	if err != nil || calls != 2 || data.(map[string]any)["id"] != "em_1" {
+		t.Fatalf("with a key: calls=%d data=%v err=%v", calls, data, err)
+	}
+
+	calls = 0
+	data, err = h.request(context.Background(), http.MethodPost, "/email", nil, map[string]any{}, "")
+	ue, ok := err.(*Error)
+	if !ok || ue.Code != "network_error" || data != nil || calls != 1 {
+		t.Fatalf("without a key: calls=%d data=%v err=%v", calls, data, err)
+	}
+}
+
+func TestA200ThatIsNotJSONIsAnError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, "<html>Sign in to the network</html>")
+	}))
+	defer srv.Close()
+	h := newHTTP(Options{APIKey: "test_key", BaseURL: srv.URL, HTTPClient: srv.Client()})
+	_, err := h.request(context.Background(), http.MethodGet, "/usage", nil, nil, "")
+	ue, ok := err.(*Error)
+	if !ok || ue.Code != "invalid_response" || ue.Status != 200 {
+		t.Fatalf("err=%v", err)
+	}
+}

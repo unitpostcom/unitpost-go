@@ -9,6 +9,22 @@ change that bumps the version (docs/sdk/RELEASING.md).
 
 ## Unreleased
 
+## 0.13.0
+
+- Docs: a workspace has one brand. `BrandKits.Create` names it while it is empty and is a `403 limit_reached` once it is set up; `BrandKits.Import` without a `brand_kit_id` is a `409` then.
+- Added: the attribution settings read takes `expand: "choices"` for the reporting currencies and the custom events a conversion can count.
+- Docs: the revenue report takes `grain` (`day`, `week`, `month`) with `tz` for a `series` of the period, and `top_limit` (1–100) for longer top lists.
+- Docs: `Integrations.Deliveries.List` also filters by `topic`, `contact_id`, `order_id`, `received_after` and `received_before`; each delivery carries `order_id`.
+- Added: `WebhookEvents(payload)` returns a verified delivery's events as a list, for an endpoint that gets one event per request and for a batched one (`{ batch_id, events }`, created with `batched: true`).
+- Added: `ContactFields.GetWithParams(ctx, id, map[string]string{"expand": "used_in"})` also returns `used_in`: every template, unsent campaign and automation that reads the field. It needs `templates:read`, `campaigns:read` and `automations:read` besides `contacts:read`.
+- Added: `Email.Deliverability.Get(ctx, map[string]string{"domain_id": id})`: how one sending domain's mail is arriving, with its score, what to do first, each mail provider and how many emails it can safely send today (advice, nothing is refused above it). `Email.Deliverability.Warmup.Update(ctx, body)` turns the domain's warmup on or off, and `Email.Deliverability.Todos.Update(ctx, body)` hides one of its to-dos for a while or brings it back. In beta: fields may be added, none is removed without notice.
+- Added: `Email.Deliverability.LeaveOut.Get(ctx)` reads whom your marketing leaves out because of the address (typos, temporary inboxes, a mail provider for a while), and `Email.Deliverability.LeaveOut.Update(ctx, body)` changes it; `dry_run` only counts. `Email.Deliverability.Providers.Get(ctx, "gmail", nil)` reads one mail provider in detail, and `Contacts.KeepAddress(ctx, id, body)` sends marketing to one contact in spite of what its checks found. `Email.Deliverability.Gmail.Update(ctx, body)` says a domain was shared with us in Google Postmaster Tools, so its numbers are read. In beta: fields may be added, none is removed without notice.
+- Added: `Email.Campaigns.SendWith(ctx, id, body)` with a `pace` key sends one campaign over several days: `{"mode": "safe"}`, `{"mode": "fixed", "per_day": 500}`, or days of your own with `{"mode": "custom", "parts": [...]}`. `Email.Campaigns.ValidateWith(ctx, id, params)` with the same `pace` as JSON shows the days first, `Email.Campaigns.ListParts(ctx, id)` lists the parts with their `stats`, and `Email.Campaigns.ChangePace(ctx, id, pace)` changes the ones that still wait (`{"mode": "all"}` sends to everybody who still waits, now).
+- Added: `Email.Campaigns.ChangeTemplate(ctx, id, body)` gives everybody who still waits for such a campaign, or for a paused one, another template, subject or preview text; `Email.Campaigns.ListTemplates(ctx, id)` lists the templates it went out with, and which part used which. `Email.Campaigns.GetFollowUp(ctx, id)` says how many people joined the segment since, and `Email.Campaigns.CreateFollowUp(ctx, id)` makes a sent or canceled campaign's follow-up: a draft that skips everyone it reached.
+- Added: `Contacts.CheckEmail(ctx, body)` checks whether an email address is real; `Contacts.CancelEmailCheck(ctx, id)` stops a contact's check. `Contacts.Checks` checks many contacts: `Create`, `Start`, `Get`, `List`, `ListAll`, `Cancel`. Create counts and prices it for free, start runs it and costs money. `Contacts.Create` and `Contacts.Update` take `deep_check`.
+- Fixed: an API key with a line break or a space at its ends, common when it comes from a file or a Windows `.env`, works.
+- Fixed: a response cut off on the way is a `network_error`, retried when that is safe, and a `2xx` that is not JSON is an `invalid_response`. Both returned `nil, nil`, which read as a success with no data.
+
 ## 0.12.0
 
 - Added: `Sms.Campaigns.Stats(ctx, id)` and `Sms.Campaigns.ListStats(ctx, ids)`: an SMS campaign's results, or those of up to 100 campaigns at once: texts sent, delivered and failed, recipients skipped, texts held by quiet hours, tracked-link taps, segments billed, the delivery and click rates, and revenue.

@@ -558,12 +558,12 @@ func (x *Sms) GetNumber(ctx context.Context, numberID string) (any, error) {
 // carrier. PERMANENT: it stops sending at once, reads "released" from then on
 // and can't be had back; its monthly fee ends with it (no proration), and a
 // 10DLC number's campaign registration goes with it. body is nil,
-// map[string]any{} or {"force": true}. Refused while an automation uses it
-// (409 resource_in_use) and, unless "force" is true, while campaigns are
-// scheduled on it or texts are queued through it (409 sender_release_blocked,
-// counts in error.blockers). Releasing a released number answers it. Needs
-// sms:manage. Pass WithIdempotencyKey so a retry releases once; without it
-// the SDK mints a key per call.
+// map[string]any{} or {"force": true}. Refused while a live automation names
+// it (409 resource_in_use) and, unless "force" is true, while a campaign, a
+// waiting text or automatic sends need it (409 sender_release_blocked, see
+// error.details); with it, those sends fail. Releasing a released number
+// answers it. Needs sms:manage. Pass WithIdempotencyKey so a retry releases
+// once; without it the SDK mints a key per call.
 func (x *Sms) ReleaseNumber(ctx context.Context, numberID string, body any, opts ...RequestOption) (any, error) {
 	return x.http.request(ctx, "POST", "/sms/numbers/"+enc(numberID)+"/release", nil, body, idempotencyKeyFrom(opts))
 }
@@ -645,17 +645,108 @@ func (x *Sms) RequestSmsOptIn(ctx context.Context, contactID string, body any, o
 
 // Email is the channel root: send, batch, templates, campaigns, topics,
 // domains and inbox conversations (Threads).
+// DeliverabilityWarmup is a sending domain's warmup
+// (`/email/deliverability/warmup`). In beta: fields may be added.
+type DeliverabilityWarmup struct{ http *httpClient }
+
+// Update turns a sending domain's warmup on or off, or changes the answers that
+// decide where its safe amount starts ("sent_recently", "busiest_day"). Keys
+// left out stay as they are. It is a plan, not a gate: no email is refused or
+// held because of it. Returns the domain's deliverability. Needs domains:write.
+func (x *DeliverabilityWarmup) Update(ctx context.Context, body any) (any, error) {
+	return x.http.request(ctx, "PATCH", "/email/deliverability/warmup", nil, body, "")
+}
+
+// DeliverabilityTodos is what to do about a sending domain's mail
+// (`/email/deliverability/todos`). In beta: fields may be added.
+type DeliverabilityTodos struct{ http *httpClient }
+
+// Update hides one of a domain's to-dos for a while ("hidden": true) or brings
+// it back. "code" and "provider" name it, as in "todos" of the read; without
+// "provider", the one that names no provider. If it is still there it comes back
+// on its "hidden_until" day. One that isn't on the list is a 404 that changed
+// nothing. Returns the domain's deliverability. Needs domains:write.
+func (x *DeliverabilityTodos) Update(ctx context.Context, body any) (any, error) {
+	return x.http.request(ctx, "PATCH", "/email/deliverability/todos", nil, body, "")
+}
+
+// DeliverabilityProviders is one mail provider and one sending domain
+// (`/email/deliverability/providers`). In beta: fields may be added.
+type DeliverabilityProviders struct{ http *httpClient }
+
+// Get reads how provider ("gmail", "microsoft", "yahoo", "apple" or "other")
+// treats a domain's mail: the days, the to-dos about it, what it asks of a
+// sender ("requirements") and your leave-out rule for it ("leave_out").
+// "domain_id" picks the domain; without it, the one with the most mail. Needs
+// emails:read.
+func (x *DeliverabilityProviders) Get(ctx context.Context, provider string, params map[string]string) (any, error) {
+	return x.http.request(ctx, "GET", "/email/deliverability/providers/"+enc(provider), q(params), nil, "")
+}
+
+// DeliverabilityGmail is Google's own numbers for a sending domain
+// (`/email/deliverability/gmail`). In beta: fields may be added.
+type DeliverabilityGmail struct{ http *httpClient }
+
+// Update with "shared": true says the domain's owner added Unitpost's Google
+// account as a Reader in Google Postmaster Tools, so we look for the domain and
+// read its numbers once a day. "shared": false stops that and deletes the
+// numbers. Returns the domain's deliverability at Gmail. Needs domains:write.
+func (x *DeliverabilityGmail) Update(ctx context.Context, body any) (any, error) {
+	return x.http.request(ctx, "PUT", "/email/deliverability/gmail", nil, body, "")
+}
+
+// DeliverabilityLeaveOut is whom your marketing leaves out because of the
+// address (`/email/deliverability/leave-out`). In beta: fields may be added.
+type DeliverabilityLeaveOut struct{ http *httpClient }
+
+// Get reads the rules, and how many people each is about ("contacts", null
+// without contacts:read). They stay contacts, stay subscribed and still get
+// transactional email. Needs emails:read.
+func (x *DeliverabilityLeaveOut) Get(ctx context.Context) (any, error) {
+	return x.http.request(ctx, "GET", "/email/deliverability/leave-out", nil, nil, "")
+}
+
+// Update switches rules on or off, or leaves out a mail provider until a day
+// ("providers"). Keys left out stay as they are. "dry_run": true answers with
+// the numbers and saves nothing. The change counts from the next email. Needs
+// domains:write.
+func (x *DeliverabilityLeaveOut) Update(ctx context.Context, body any) (any, error) {
+	return x.http.request(ctx, "PATCH", "/email/deliverability/leave-out", nil, body, "")
+}
+
+// EmailDeliverability is how a sending domain's mail is arriving
+// (`/email/deliverability`). In beta: fields may be added.
+type EmailDeliverability struct {
+	http      *httpClient
+	Warmup    *DeliverabilityWarmup
+	Todos     *DeliverabilityTodos
+	Providers *DeliverabilityProviders
+	Gmail     *DeliverabilityGmail
+	LeaveOut  *DeliverabilityLeaveOut
+}
+
+// Get reads one sending domain's score, what to do first ("todos"), each mail
+// provider, the last 30 days and how many emails it can safely send today
+// ("safe_amount": advice, nothing is refused above it). "domain_id" (dom_…)
+// picks the domain; without it, the one with the most mail. Needs emails:read;
+// "contacts" is null without contacts:read.
+func (x *EmailDeliverability) Get(ctx context.Context, params map[string]string) (any, error) {
+	return x.http.request(ctx, "GET", "/email/deliverability", q(params), nil, "")
+}
+
 type Email struct {
 	http      *httpClient
 	Topics    *Topics
 	Campaigns *Campaigns
 	Templates *Templates
 	Domains   *Domains
-	Threads   *EmailThreads
+	// Deliverability is how a sending domain's mail is arriving, its warmup and its to-dos. In beta.
+	Deliverability *EmailDeliverability
+	Threads        *EmailThreads
 }
 
 func newEmail(h *httpClient) *Email {
-	return &Email{http: h, Topics: &Topics{http: h}, Campaigns: &Campaigns{http: h}, Templates: &Templates{http: h}, Domains: &Domains{http: h}, Threads: &EmailThreads{http: h}}
+	return &Email{http: h, Topics: &Topics{http: h}, Campaigns: &Campaigns{http: h}, Templates: &Templates{http: h}, Domains: &Domains{http: h}, Deliverability: &EmailDeliverability{http: h, Warmup: &DeliverabilityWarmup{http: h}, Todos: &DeliverabilityTodos{http: h}, Providers: &DeliverabilityProviders{http: h}, Gmail: &DeliverabilityGmail{http: h}, LeaveOut: &DeliverabilityLeaveOut{http: h}}, Threads: &EmailThreads{http: h}}
 }
 
 // Send sends or schedules one transactional email. Pass WithIdempotencyKey to
@@ -767,8 +858,16 @@ func (x *Email) ReceivedRaw(ctx context.Context, id string) (any, error) {
 	return x.http.request(ctx, "GET", "/email/received/"+enc(id)+"/raw", nil, nil, "")
 }
 
-// Contacts manages workspace contacts.
-type Contacts struct{ http *httpClient }
+// Contacts manages workspace contacts. Checks holds the checks of many
+// contacts: count and price one, then start it.
+type Contacts struct {
+	http   *httpClient
+	Checks *ContactChecks
+}
+
+func newContacts(h *httpClient) *Contacts {
+	return &Contacts{http: h, Checks: &ContactChecks{http: h}}
+}
 
 func (x *Contacts) List(ctx context.Context, params map[string]string) (any, error) {
 	return x.http.request(ctx, "GET", "/contacts", q(params), nil, "")
@@ -795,6 +894,14 @@ func (x *Contacts) Update(ctx context.Context, idOrEmail string, body any) (any,
 }
 func (x *Contacts) Delete(ctx context.Context, idOrEmail string) (any, error) {
 	return x.http.request(ctx, "DELETE", "/contacts/"+enc(idOrEmail), nil, nil, "")
+}
+
+// KeepAddress sends marketing to this address in spite of what its checks found
+// ("keep": true), or follows the checks and the leave-out rules again ("keep":
+// false). It ends when the address changes, and doesn't beat a rule for the
+// contact's mail provider, a suppression or an unsubscribe.
+func (x *Contacts) KeepAddress(ctx context.Context, idOrEmail string, body any) (any, error) {
+	return x.http.request(ctx, "PUT", "/contacts/"+enc(idOrEmail)+"/keep-address", nil, body, "")
 }
 func (x *Contacts) Import(ctx context.Context, body any) (any, error) {
 	return x.http.request(ctx, "POST", "/contacts/imports", nil, body, "")
@@ -910,6 +1017,60 @@ func (x *Contacts) UpdateTags(ctx context.Context, idOrEmail string, body any) (
 // answers the same job; without it the SDK mints a key per call.
 func (x *Contacts) SetTags(ctx context.Context, body any, opts ...RequestOption) (any, error) {
 	return x.http.request(ctx, "POST", "/contacts/set-tags", nil, body, idempotencyKeyFrom(opts))
+}
+
+// CheckEmail finds out whether mail to an address will arrive. It doesn't have
+// to be a contact. The free checks always run; "deep_check": true also asks
+// their mail server, which costs money, and only a clear answer is charged.
+// The answer is in within 10 seconds, or "email_check.pending" is set: send
+// the same call again, or take the contact.email_checked webhook.
+// "add_contact": {} adds the address unless a check finds a problem with it.
+// Decide on "email_check.recommendation" ("send", "caution" or "skip").
+func (x *Contacts) CheckEmail(ctx context.Context, body any) (any, error) {
+	return x.http.request(ctx, "POST", "/contacts/check-email", nil, body, "")
+}
+
+// CancelEmailCheck takes one contact out of the line. An answer still on its
+// way is dropped and not charged.
+func (x *Contacts) CancelEmailCheck(ctx context.Context, idOrEmail string) (any, error) {
+	return x.http.request(ctx, "POST", "/contacts/"+enc(idOrEmail)+"/email-check/cancel", nil, nil, "")
+}
+
+// ContactChecks are checks of many contacts (/contacts/checks).
+type ContactChecks struct{ http *httpClient }
+
+// List lists the workspace's checks, newest first.
+func (x *ContactChecks) List(ctx context.Context, params map[string]string) (any, error) {
+	return x.http.request(ctx, "GET", "/contacts/checks", q(params), nil, "")
+}
+
+// ListAll iterates every row of /contacts/checks across pages (see Pager).
+func (x *ContactChecks) ListAll(params map[string]string) *Pager {
+	return newPager(x.http, "/contacts/checks", params)
+}
+
+// Create counts and prices a check, for free: "contact_ids", "emails",
+// "all": true or filters. Nobody is asked yet. "estimate.max_amount" is the
+// most it can cost, and "estimate.not_supported" is who can't be checked, by
+// provider.
+func (x *ContactChecks) Create(ctx context.Context, body any) (any, error) {
+	return x.http.request(ctx, "POST", "/contacts/checks", nil, body, "")
+}
+
+// Get returns one check: how far it is, what it found and what it has cost.
+func (x *ContactChecks) Get(ctx context.Context, id string) (any, error) {
+	return x.http.request(ctx, "GET", "/contacts/checks/"+enc(id), nil, nil, "")
+}
+
+// Start starts it (202). This spends money: at most "estimate.max_amount", and
+// only for clear answers. Starting it twice starts it once.
+func (x *ContactChecks) Start(ctx context.Context, id string) (any, error) {
+	return x.http.request(ctx, "POST", "/contacts/checks/"+enc(id)+"/start", nil, nil, "")
+}
+
+// Cancel stops it. Answers that are in stay, and nothing more is charged.
+func (x *ContactChecks) Cancel(ctx context.Context, id string) (any, error) {
+	return x.http.request(ctx, "POST", "/contacts/checks/"+enc(id)+"/cancel", nil, nil, "")
 }
 
 // ContactTags is the workspace's tag catalog ("tag_" ids).
@@ -1037,7 +1198,7 @@ func (x *IntegrationConnections) ReleaseHold(ctx context.Context, id string, hol
 // IntegrationDeliveries: A connection's webhook deliveries.
 type IntegrationDeliveries struct{ http *httpClient }
 
-// List: The store's webhook deliveries, newest first (cursor-paginated; filter with status).
+// List: The store's webhook deliveries, newest first (cursor-paginated; filter with status, topic, contact_id, order_id, received_after, received_before).
 func (x *IntegrationDeliveries) List(ctx context.Context, id string, params map[string]string) (any, error) {
 	return x.http.request(ctx, "GET", "/integrations/connections/"+enc(id)+"/deliveries", q(params), nil, "")
 }
@@ -1103,6 +1264,12 @@ func (x *AttributionSettingsResource) Get(ctx context.Context) (any, error) {
 	return x.http.request(ctx, "GET", "/attribution/settings", nil, nil, "")
 }
 
+// GetWithParams is Get with query parameters: {"expand": "choices"} adds what
+// the settings can be set to (reporting currencies, valued custom events).
+func (x *AttributionSettingsResource) GetWithParams(ctx context.Context, params map[string]string) (any, error) {
+	return x.http.request(ctx, "GET", "/attribution/settings", q(params), nil, "")
+}
+
 // Update: Change the attribution settings.
 func (x *AttributionSettingsResource) Update(ctx context.Context, body any) (any, error) {
 	return x.http.request(ctx, "PATCH", "/attribution/settings", nil, body, "")
@@ -1111,7 +1278,7 @@ func (x *AttributionSettingsResource) Update(ctx context.Context, body any) (any
 // AttributionReports: The attribution report (`/reports/attribution`).
 type AttributionReports struct{ http *httpClient }
 
-// Get: Revenue attributed to your emails and texts, with params days, from, to, date_basis, conversion, compare.
+// Get: Revenue attributed to your emails and texts, with params days, from, to, date_basis, conversion, compare, grain, tz, top_limit.
 func (x *AttributionReports) Get(ctx context.Context, params map[string]string) (any, error) {
 	return x.http.request(ctx, "GET", "/reports/attribution", q(params), nil, "")
 }
@@ -1206,6 +1373,12 @@ func (x *ContactFields) Create(ctx context.Context, body any) (any, error) {
 }
 func (x *ContactFields) Get(ctx context.Context, id string) (any, error) {
 	return x.http.request(ctx, "GET", "/contact-fields/"+enc(id), nil, nil, "")
+}
+
+// GetWithParams is Get with query parameters: {"expand": "used_in"} adds every
+// template, unsent campaign and automation that reads the field ("used_in").
+func (x *ContactFields) GetWithParams(ctx context.Context, id string, params map[string]string) (any, error) {
+	return x.http.request(ctx, "GET", "/contact-fields/"+enc(id), q(params), nil, "")
 }
 func (x *ContactFields) Update(ctx context.Context, id string, body any) (any, error) {
 	return x.http.request(ctx, "PATCH", "/contact-fields/"+enc(id), nil, body, "")
@@ -1415,6 +1588,47 @@ func (x *Campaigns) SendWith(ctx context.Context, id string, body any) (any, err
 	}
 	return x.http.request(ctx, "POST", "/email/campaigns/"+enc(id)+"/send", nil, body, "")
 }
+
+// ListParts lists the parts of a campaign sent over several days (SendWith a
+// "pace" key), first to last. Empty for one that goes out at once.
+func (x *Campaigns) ListParts(ctx context.Context, id string) (any, error) {
+	return x.http.request(ctx, "GET", "/email/campaigns/"+enc(id)+"/parts", nil, nil, "")
+}
+
+// ChangePace changes the days and numbers of the parts that still wait, while
+// the campaign waits for its next part or is paused. The body is the "pace" of
+// a send: map[string]any{"mode": "safe"}, {"mode": "fixed", "per_day": 500} or
+// {"mode": "custom", "parts": [...]}. {"mode": "all"} sends to everybody who
+// still waits, now.
+func (x *Campaigns) ChangePace(ctx context.Context, id string, body any) (any, error) {
+	return x.http.request(ctx, "POST", "/email/campaigns/"+enc(id)+"/pace", nil, body, "")
+}
+
+// ListTemplates lists the templates a campaign went out with, first to last: one,
+// or more when its template was changed on the way. Each has its own stats.
+func (x *Campaigns) ListTemplates(ctx context.Context, id string) (any, error) {
+	return x.http.request(ctx, "GET", "/email/campaigns/"+enc(id)+"/templates", nil, nil, "")
+}
+
+// ChangeTemplate gives everybody who still waits another template, subject,
+// preview text or fallbacks, while the campaign waits for its next part or is
+// paused. Who already got it keeps the email they got.
+func (x *Campaigns) ChangeTemplate(ctx context.Context, id string, body any) (any, error) {
+	return x.http.request(ctx, "POST", "/email/campaigns/"+enc(id)+"/templates", nil, body, "")
+}
+
+// GetFollowUp says how many people joined the segment since the campaign's list
+// was fixed, and names its follow-up.
+func (x *Campaigns) GetFollowUp(ctx context.Context, id string) (any, error) {
+	return x.http.request(ctx, "GET", "/email/campaigns/"+enc(id)+"/follow-up", nil, nil, "")
+}
+
+// CreateFollowUp makes a sent or canceled campaign's follow-up: a new draft
+// that skips everyone it reached. One per campaign; nothing goes out until you
+// send it.
+func (x *Campaigns) CreateFollowUp(ctx context.Context, id string) (any, error) {
+	return x.http.request(ctx, "POST", "/email/campaigns/"+enc(id)+"/follow-up", nil, nil, "")
+}
 func (x *Campaigns) Cancel(ctx context.Context, id string) (any, error) {
 	return x.http.request(ctx, "POST", "/email/campaigns/"+enc(id)+"/cancel", nil, nil, "")
 }
@@ -1441,7 +1655,14 @@ func (x *Campaigns) Reschedule(ctx context.Context, id string, body any) (any, e
 	return x.http.request(ctx, "POST", "/email/campaigns/"+enc(id)+"/reschedule", nil, body, "")
 }
 func (x *Campaigns) Validate(ctx context.Context, id string) (any, error) {
-	return x.http.request(ctx, "GET", "/email/campaigns/"+enc(id)+"/validate", nil, nil, "")
+	return x.ValidateWith(ctx, id, nil)
+}
+
+// ValidateWith is Validate with a plan for a send in parts. params: "pace", the
+// pace of a send as JSON, e.g. `{"mode":"safe"}`. The answer's plan holds the
+// days that send would take.
+func (x *Campaigns) ValidateWith(ctx context.Context, id string, params map[string]string) (any, error) {
+	return x.http.request(ctx, "GET", "/email/campaigns/"+enc(id)+"/validate", q(params), nil, "")
 }
 
 // Stats returns the campaign's results: delivered, unique opens and clicks,
@@ -1633,10 +1854,10 @@ func (x *BrandKits) Get(ctx context.Context, id string) (any, error) {
 	return x.http.request(ctx, "GET", "/brand-kits/"+enc(id), nil, nil, "")
 }
 
-// Create creates an empty profile (201): body is {"name": "...",
-// "make_default": true}; "name" is unique in the workspace. The first profile,
-// or one with "make_default", becomes the default. At most five profiles (403
-// limit_reached). Fill it with Update or Import.
+// Create names the workspace's brand (201) while it is empty. A workspace has
+// one: once it is set up this is a 403 limit_reached and nothing changes.
+// Another brand has a workspace of its own. Fill it with Update or Import.
+// The body is {"name": "..."}.
 func (x *BrandKits) Create(ctx context.Context, body any) (any, error) {
 	return x.http.request(ctx, "POST", "/brand-kits", nil, body, "")
 }
@@ -1678,12 +1899,12 @@ func (x *BrandKits) AddGraphic(ctx context.Context, id string, body any) (any, e
 }
 
 // Import builds a profile from a website ("url", or a bare domain) or the
-// brand's own words ("text"). It runs in the background, usually under a
-// minute (202): follow it with GetImport. By default the result is applied
-// when it lands, to "brand_kit_id", else the default profile, or a new one
-// when the default already has content. With "review": true it stops at a
-// proposal (preview_ready) for AcceptImport; one review import is open at a
-// time, and a new one replaces it.
+// brand's own words ("text"). It runs in the background, usually under a minute
+// (202): follow it with GetImport. By default the result is applied when it
+// lands, to "brand_kit_id", else to the workspace's brand while it is empty;
+// one that is set up is a 409 without its "brand_kit_id", and nothing starts.
+// With "review": true it stops at a proposal (preview_ready) for AcceptImport;
+// one review import is open at a time, and a new one replaces it.
 func (x *BrandKits) Import(ctx context.Context, body any) (any, error) {
 	return x.http.request(ctx, "POST", "/brand-kits/imports", nil, body, "")
 }

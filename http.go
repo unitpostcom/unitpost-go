@@ -21,7 +21,7 @@ import (
 )
 
 const (
-	SDKVersion     = "0.12.0"
+	SDKVersion     = "0.13.0"
 	DefaultBaseURL = "https://www.unitpost.com"
 )
 
@@ -88,7 +88,8 @@ func newHTTP(opts Options) *httpClient {
 		hc = &http.Client{Timeout: timeout}
 	}
 	return &httpClient{
-		apiKey:         apiKey,
+		// A key read from a file or a Windows .env often ends in a line break.
+		apiKey:         strings.TrimSpace(apiKey),
 		baseURL:        base,
 		http:           hc,
 		maxRetries:     maxRetries,
@@ -151,7 +152,12 @@ func (c *httpClient) attempt(ctx context.Context, method, path string, query url
 		return nil, &Error{Code: "network_error", Message: err.Error()}, noRetryAfter
 	}
 	defer res.Body.Close()
-	raw, _ := io.ReadAll(res.Body)
+	raw, readErr := io.ReadAll(res.Body)
+	if readErr != nil {
+		// The connection broke mid-answer: whether it worked is unknown, so it
+		// is a network_error (retried when that is safe), never an empty success.
+		return nil, &Error{Code: "network_error", Message: "The response was cut off: " + readErr.Error()}, noRetryAfter
+	}
 	retryAfter := noRetryAfter
 	if d, ok := parseRetryAfter(res.Header.Get("Retry-After"), time.Now()); ok {
 		retryAfter = d
@@ -160,8 +166,9 @@ func (c *httpClient) attempt(ctx context.Context, method, path string, query url
 		return nil, nil, noRetryAfter
 	}
 	var parsed any
+	var parseErr error
 	if len(raw) > 0 {
-		_ = json.Unmarshal(raw, &parsed)
+		parseErr = json.Unmarshal(raw, &parsed)
 	}
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		code, msg := "http_error", fmt.Sprintf("Request failed with status %d.", res.StatusCode)
@@ -198,6 +205,9 @@ func (c *httpClient) attempt(ctx context.Context, method, path string, query url
 			retryAfterSeconds = &secs
 		}
 		return nil, &Error{Code: code, Message: msg, Status: res.StatusCode, RequestID: res.Header.Get("X-Request-Id"), Details: details, DocURL: docURL, RetryAfterSeconds: retryAfterSeconds}, retryAfter
+	}
+	if parseErr != nil {
+		return nil, &Error{Code: "invalid_response", Message: "The response is not JSON.", Status: res.StatusCode, RequestID: res.Header.Get("X-Request-Id")}, noRetryAfter
 	}
 	return parsed, nil, noRetryAfter
 }

@@ -144,9 +144,11 @@ type Sms struct {
 	// link appears as its short link (`https://<link domain>/t/s/<code>`), not as
 	// the URL you sent; the destinations are in the `sms.clicked` events.
 	Body *string `json:"body"`
-	// Billed units. Outbound: segments. Inbound: the received text's segments when
-	// it was charged ($0.008 a segment in the US and $0.004 in Canada; a text
-	// charged before per-segment pricing was 1¢ flat and shows 1), else 0.
+	// Billed units. Outbound: the text's segments, or 0 when its charge was returned
+	// (suppressed, canceled, or failed before a carrier took it). Inbound: the
+	// received text's segments when it was charged ($0.008 a segment in the US and
+	// $0.004 in Canada; a text charged before per-segment pricing was 1¢ flat and
+	// shows 1), else 0.
 	Segments int64 `json:"segments"`
 	// Inbound only: your text this reply answers (`sms_…`), when the carrier says
 	// which. Null otherwise.
@@ -156,7 +158,7 @@ type Sms struct {
 	ReceivedAt *string `json:"received_at"`
 	// Inbound only: the text reads like a request to stop texting ("please stop
 	// texting me") but was not an opt-out keyword, so no opt-out was recorded.
-	// Decide whether to record one (POST /v1/contacts/{id}/sms-consent, action
+	// Decide whether to record one (POST /contacts/{id}/sms-consent, action
 	// opt_out). False for an exact keyword such as STOP (already recorded) and on
 	// outbound.
 	LooksLikeOptOut bool `json:"looks_like_opt_out"`

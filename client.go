@@ -74,7 +74,7 @@ func NewWithOptions(opts Options) *Client {
 	return &Client{
 		Email:         newEmail(h),
 		Sms:           newSms(h),
-		Contacts:      &Contacts{http: h},
+		Contacts:      newContacts(h),
 		ContactFields: &ContactFields{http: h},
 		ContactTags:   &ContactTags{http: h},
 		Integrations:  newIntegrations(h),

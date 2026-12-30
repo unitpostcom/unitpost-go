@@ -1553,6 +1553,9 @@ func (x *Topics) UpdateTopics(ctx context.Context, contactID string, body any) (
 // Campaigns are marketing broadcasts.
 type Campaigns struct{ http *httpClient }
 
+// List returns your campaigns, newest first. params: "status" (one or more,
+// comma-separated: draft, scheduled, sending, paused, sent, canceled, failed),
+// "archived", "topic_id", "segment_id", "limit", "after", "before".
 func (x *Campaigns) List(ctx context.Context, params map[string]string) (any, error) {
 	return x.http.request(ctx, "GET", "/email/campaigns", q(params), nil, "")
 }
@@ -1793,6 +1796,14 @@ func (x *Templates) Usage(ctx context.Context, id string) (any, error) {
 // not an id. There is no "before".
 func (x *Templates) ListVersions(ctx context.Context, id string, params map[string]string) (any, error) {
 	return x.http.request(ctx, "GET", "/email/templates/"+enc(id)+"/versions", q(params), nil, "")
+}
+
+// GetVersion reads one version with its subject and body, before you put it
+// back with RestoreVersion: on a published template a restore is live at once.
+// The body is in "html", and in "tsx" or "text" by the version's editor.
+func (x *Templates) GetVersion(ctx context.Context, id string, version int) (any, error) {
+	v := strconv.Itoa(version)
+	return x.http.request(ctx, "GET", "/email/templates/"+enc(id)+"/versions/"+enc(v), nil, nil, "")
 }
 
 // RestoreVersion puts a version's subject and body back, as the editor's

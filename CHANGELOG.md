@@ -9,6 +9,13 @@ change that bumps the version (docs/sdk/RELEASING.md).
 
 ## Unreleased
 
+## 0.14.0
+
+- New: `Email.Templates.GetVersion` reads one version of an email template with its subject and body, before you restore it.
+- New: `status` on `Email.Campaigns.List` and `Sms.Campaigns.List`: only the campaigns in these states, comma-separated (`scheduled,paused`).
+- New: `archived` on `Segments.Update`, `Email.Topics.Update` and `Sms.Topics.Update`: `false`, sent alone, restores one within 30 days.
+- Docs: the README's webhook examples read a batched request (`{ batch_id, events }`, what a new endpoint gets) as well as a single event.
+
 ## 0.13.0
 
 - Docs: a workspace has one brand. `BrandKits.Create` names it while it is empty and is a `403 limit_reached` once it is set up; `BrandKits.Import` without a `brand_kit_id` is a `409` then.

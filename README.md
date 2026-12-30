@@ -149,32 +149,36 @@ The CLI does the same: `unitpost automations create --body @automation.json`, `u
 
 US toll-free, 10DLC and Canadian numbers take replies (`two_way` is true on `client.Sms.Numbers`). Subscribe a webhook to `sms.received`, skip STOP and texts Unitpost already answered, read the conversation with `participant`, and answer without `from` so the reply leaves from the number they texted.
 
+New endpoints get their events in batches, `{ batch_id, events }` with up to 100 events a request, unless you create them with `batched: false`. `unitpost.WebhookEvents` gives a verified request's events as a list for either format.
+
 ```go
 // Your webhook endpoint, subscribed to sms.received.
 func onWebhook(client *unitpost.Client) http.HandlerFunc {
     return func(w http.ResponseWriter, r *http.Request) {
         raw, _ := io.ReadAll(r.Body) // the RAW body
-        event, err := client.Webhooks.Verify(string(raw), os.Getenv("UNITPOST_WEBHOOK_SECRET"), r.Header, 0) // whsec_…; 0 = 300s tolerance
+        payload, err := client.Webhooks.Verify(string(raw), os.Getenv("UNITPOST_WEBHOOK_SECRET"), r.Header, 0) // whsec_…; 0 = 300s tolerance
         if err != nil {
             http.Error(w, "bad signature", http.StatusBadRequest)
             return
         }
-        e := event.(map[string]any)
-        reply, _ := e["data"].(map[string]any)
-        if e["type"] != "sms.received" || reply["keyword"] == "OPT_OUT" || reply["auto_replied"] == true {
-            return // not a reply, STOP, or already answered
+        for _, event := range unitpost.WebhookEvents(payload) {
+            e, _ := event.(map[string]any)
+            reply, _ := e["data"].(map[string]any)
+            if e["type"] != "sms.received" || reply["keyword"] == "OPT_OUT" || reply["auto_replied"] == true {
+                continue // not a reply, STOP, or already answered
+            }
+            from, _ := reply["from"].(string)
+            body, _ := reply["body"].(string) // empty when the reply carried no text
+
+            // The whole conversation with this person, both directions, newest first.
+            // Other filters: direction, status, from, to, contact_id, campaign_id,
+            // created_after, created_before.
+            history, _ := client.Sms.List(r.Context(), map[string]string{"participant": from, "limit": "20"})
+            answer := yourAgent(history, body)
+
+            // No "from": the answer goes out from the number they texted.
+            client.Sms.Send(r.Context(), map[string]any{"to": from, "body": answer})
         }
-        from, _ := reply["from"].(string)
-        body, _ := reply["body"].(string) // empty when the reply carried no text
-
-        // The whole conversation with this person, both directions, newest first.
-        // Other filters: direction, status, from, to, contact_id, campaign_id,
-        // created_after, created_before.
-        history, _ := client.Sms.List(r.Context(), map[string]string{"participant": from, "limit": "20"})
-        answer := yourAgent(history, body)
-
-        // No "from": the answer goes out from the number they texted.
-        client.Sms.Send(r.Context(), map[string]any{"to": from, "body": answer})
     }
 }
 ```
